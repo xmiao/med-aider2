@@ -98,7 +98,7 @@ def interactive(ctx):
         title="智能体终端"
     ))
     
-    while True:
+    for i in range(1,10):
         try:
             user_input = Prompt.ask("\n[bold blue]您[/bold blue]")
             

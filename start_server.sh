@@ -6,19 +6,27 @@ echo "=========================================="
 echo "Med-Aider2 智能体系统启动"
 echo "=========================================="
 
-# 检查虚拟环境
-if [ ! -d "venv" ]; then
+# 智能选择虚拟环境
+if [ -d ".venv" ]; then
+    echo "使用 .venv 虚拟环境..."
+    VENV_PATH=".venv"
+else
     echo "创建虚拟环境..."
-    python3 -m venv venv
+    python3 -m venv .venv
+    VENV_PATH=".venv"
 fi
 
 # 激活虚拟环境
 echo "激活虚拟环境..."
-source venv/bin/activate
+source $VENV_PATH/bin/activate
 
-# 安装依赖
-echo "安装依赖..."
-pip install -r requirements.txt
+# 检查依赖是否已安装
+if ! python -c "import langchain_openai" &> /dev/null; then
+    echo "安装依赖..."
+    pip install -r requirements.txt
+else
+    echo "依赖已安装"
+fi
 
 # 检查环境变量
 if [ ! -f ".env" ]; then
@@ -35,14 +43,26 @@ if grep -q "your_openai_api_key_here" .env; then
     exit 1
 fi
 
+# 检查端口是否可用
+find_available_port() {
+    local port=8000
+    while lsof -i :$port &>/dev/null; do
+        echo "端口 $port 被占用，尝试端口 $((port+1))" >&2
+        port=$((port+1))
+    done
+    echo $port
+}
+
+AVAILABLE_PORT=$(find_available_port)
+
 # 启动服务器
 echo "启动API服务器..."
-echo "服务器将在 http://localhost:8000 运行"
-echo "API文档: http://localhost:8000/docs"
+echo "服务器将在 http://localhost:$AVAILABLE_PORT 运行"
+echo "API文档: http://localhost:$AVAILABLE_PORT/docs"
 echo ""
 echo "在另一个终端中运行以下命令测试CLI:"
-echo "source venv/bin/activate && python -m src.cli interactive"
+echo "source $VENV_PATH/bin/activate && python -m src.cli --api-url http://localhost:$AVAILABLE_PORT interactive"
 echo ""
 echo "按 Ctrl+C 停止服务器"
 
-python main.py
+python -c "import uvicorn; uvicorn.run('src.api:app', host='0.0.0.0', port=$AVAILABLE_PORT, reload=True)"

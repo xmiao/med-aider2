@@ -39,6 +39,14 @@ class ClearMemoryResponse(BaseModel):
     session_id: str
 
 
+class MemoryInfoResponse(BaseModel):
+    """记忆信息响应模型"""
+    session_id: str
+    memory_length: int
+    has_memory: bool
+    total_messages: int
+
+
 class HealthResponse(BaseModel):
     """健康检查响应模型"""
     status: str
@@ -150,6 +158,27 @@ async def clear_memory(request: ClearMemoryRequest):
         raise HTTPException(
             status_code=500,
             detail=f"清除记忆失败: {str(e)}"
+        )
+
+
+@app.get("/memory/info", response_model=MemoryInfoResponse)
+async def get_memory_info(session_id: str = "default"):
+    """
+    获取指定会话的记忆信息
+    
+    Args:
+        session_id: 会话ID
+        
+    Returns:
+        记忆信息
+    """
+    try:
+        memory_info = agent_instance.get_memory_info(session_id)
+        return MemoryInfoResponse(**memory_info)
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"获取记忆信息失败: {str(e)}"
         )
 
 

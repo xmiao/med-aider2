@@ -23,7 +23,7 @@ def main():
     # 导入并运行FastAPI应用
     import uvicorn
     uvicorn.run(
-        app,
+        "src.api:app",
         host=config.HOST,
         port=config.PORT,
         reload=True

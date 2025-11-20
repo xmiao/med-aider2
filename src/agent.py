@@ -21,7 +21,8 @@ class SimpleAgent:
             model=config.AGENT_MODEL,
             temperature=config.AGENT_TEMPERATURE,
             max_tokens=config.MAX_TOKENS,
-            openai_api_key=config.OPENAI_API_KEY
+            openai_api_key=config.OPENAI_API_KEY,
+            base_url=config.OPENAI_BASE_URL
         )
         
         # 设置系统提示

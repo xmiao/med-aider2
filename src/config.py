@@ -12,9 +12,10 @@ load_dotenv()
 class Config:
     """配置类"""
     
-    # OpenAI配置
+    # API配置
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-    AGENT_MODEL: str = os.getenv("AGENT_MODEL", "gpt-3.5-turbo")
+    OPENAI_BASE_URL: str = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    AGENT_MODEL: str = os.getenv("AGENT_MODEL", "deepseek-chat")
     AGENT_TEMPERATURE: float = float(os.getenv("AGENT_TEMPERATURE", "0.7"))
     MAX_TOKENS: int = int(os.getenv("MAX_TOKENS", "1000"))
     

@@ -1,0 +1,224 @@
+"""
+命令行界面模块
+基于Click构建的智能体终端交互界面
+"""
+import click
+import requests
+import json
+from typing import Optional
+from rich.console import Console
+from rich.panel import Panel
+from rich.markdown import Markdown
+from rich.prompt import Prompt
+from rich import print as rprint
+
+from src.config import config
+
+
+console = Console()
+
+
+class MedAiderCLI:
+    """Med-Aider2 命令行界面"""
+    
+    def __init__(self, api_url: str = "http://localhost:8000"):
+        self.api_url = api_url
+        self.session_id = "cli_session"
+    
+    def test_connection(self) -> bool:
+        """测试API连接"""
+        try:
+            response = requests.get(f"{self.api_url}/health", timeout=5)
+            return response.status_code == 200
+        except requests.exceptions.RequestException:
+            return False
+    
+    def chat(self, message: str) -> Optional[dict]:
+        """发送聊天消息"""
+        try:
+            response = requests.post(
+                f"{self.api_url}/chat",
+                json={
+                    "message": message,
+                    "session_id": self.session_id
+                },
+                timeout=30
+            )
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            console.print(f"[red]连接错误: {e}[/red]")
+            return None
+    
+    def clear_memory(self) -> bool:
+        """清除对话记忆"""
+        try:
+            response = requests.post(
+                f"{self.api_url}/memory/clear",
+                json={"session_id": self.session_id}
+            )
+            return response.status_code == 200
+        except requests.exceptions.RequestException:
+            return False
+    
+    def get_config(self) -> Optional[dict]:
+        """获取配置信息"""
+        try:
+            response = requests.get(f"{self.api_url}/config")
+            return response.json()
+        except requests.exceptions.RequestException:
+            return None
+
+
+@click.group()
+@click.option('--api-url', default='http://localhost:8000', help='API服务器地址')
+@click.pass_context
+def cli(ctx, api_url):
+    """Med-Aider2 智能体命令行界面"""
+    ctx.ensure_object(dict)
+    ctx.obj['cli'] = MedAiderCLI(api_url)
+
+
+@cli.command()
+@click.pass_context
+def interactive(ctx):
+    """进入交互式对话模式"""
+    cli_instance = ctx.obj['cli']
+    
+    # 测试连接
+    if not cli_instance.test_connection():
+        console.print("[red]错误: 无法连接到API服务器[/red]")
+        console.print(f"请确保服务器正在运行: {cli_instance.api_url}")
+        return
+    
+    console.print(Panel.fit(
+        "[bold green]欢迎使用 Med-Aider2 智能体[/bold green]\n"
+        "输入 'quit' 或 'exit' 退出\n"
+        "输入 'clear' 清除对话记忆\n"
+        "输入 'help' 查看帮助",
+        title="智能体终端"
+    ))
+    
+    while True:
+        try:
+            user_input = Prompt.ask("\n[bold blue]您[/bold blue]")
+            
+            if user_input.lower() in ['quit', 'exit', '退出']:
+                console.print("[yellow]再见！[/yellow]")
+                break
+            elif user_input.lower() in ['clear', '清除']:
+                if cli_instance.clear_memory():
+                    console.print("[green]对话记忆已清除[/green]")
+                else:
+                    console.print("[red]清除记忆失败[/red]")
+                continue
+            elif user_input.lower() in ['help', '帮助']:
+                console.print(Panel.fit(
+                    "[bold]可用命令:[/bold]\n"
+                    "- quit/exit/退出: 退出程序\n"
+                    "- clear/清除: 清除对话记忆\n"
+                    "- help/帮助: 显示此帮助信息\n"
+                    "- 其他任何输入: 与智能体对话",
+                    title="帮助"
+                ))
+                continue
+            
+            # 显示思考中...
+            with console.status("[bold green]智能体正在思考...[/bold green]"):
+                result = cli_instance.chat(user_input)
+            
+            if result and result.get('success'):
+                response_text = result.get('response', '')
+                
+                # 使用Markdown格式显示响应
+                md = Markdown(response_text)
+                console.print(Panel(
+                    md,
+                    title="[bold green]智能体[/bold green]",
+                    border_style="green"
+                ))
+            else:
+                error_msg = result.get('error', '未知错误') if result else '连接失败'
+                console.print(f"[red]错误: {error_msg}[/red]")
+                
+        except KeyboardInterrupt:
+            console.print("\n[yellow]程序被中断[/yellow]")
+            break
+        except Exception as e:
+            console.print(f"[red]发生错误: {e}[/red]")
+
+
+@cli.command()
+@click.argument('message')
+@click.pass_context
+def chat(ctx, message):
+    """发送单条消息给智能体"""
+    cli_instance = ctx.obj['cli']
+    
+    if not cli_instance.test_connection():
+        console.print("[red]错误: 无法连接到API服务器[/red]")
+        return
+    
+    result = cli_instance.chat(message)
+    
+    if result and result.get('success'):
+        console.print(Panel(
+            result.get('response', ''),
+            title="[bold green]智能体响应[/bold green]",
+            border_style="green"
+        ))
+    else:
+        error_msg = result.get('error', '未知错误') if result else '连接失败'
+        console.print(f"[red]错误: {error_msg}[/red]")
+
+
+@cli.command()
+@click.pass_context
+def clear(ctx):
+    """清除当前会话的记忆"""
+    cli_instance = ctx.obj['cli']
+    
+    if cli_instance.clear_memory():
+        console.print("[green]对话记忆已清除[/green]")
+    else:
+        console.print("[red]清除记忆失败[/red]")
+
+
+@cli.command()
+@click.pass_context
+def status(ctx):
+    """检查系统状态"""
+    cli_instance = ctx.obj['cli']
+    
+    # 测试连接
+    if cli_instance.test_connection():
+        console.print("[green]✓ API服务器连接正常[/green]")
+        
+        # 获取配置信息
+        config_info = cli_instance.get_config()
+        if config_info:
+            console.print(Panel.fit(
+                f"模型: {config_info.get('model', '未知')}\n"
+                f"温度: {config_info.get('temperature', '未知')}\n"
+                f"最大令牌数: {config_info.get('max_tokens', '未知')}",
+                title="系统配置"
+            ))
+    else:
+        console.print("[red]✗ 无法连接到API服务器[/red]")
+        console.print(f"请确保服务器正在运行: {cli_instance.api_url}")
+
+
+@cli.command()
+@click.pass_context
+def config_info(ctx):
+    """显示当前配置信息"""
+    console.print(Panel.fit(
+        f"API服务器: {ctx.obj['cli'].api_url}\n"
+        f"会话ID: {ctx.obj['cli'].session_id}\n"
+        f"OpenAI模型: {config.AGENT_MODEL}\n"
+        f"温度: {config.AGENT_TEMPERATURE}",
+        title="CLI配置"
+    ))
+
+
+if __name__ == "__main__":
+    cli()

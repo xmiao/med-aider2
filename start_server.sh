@@ -43,13 +43,21 @@ if grep -q "your_openai_api_key_here" .env; then
     exit 1
 fi
 
-# 检查端口是否可用
+# 检查端口是否可用，如果被占用则停止占用进程
 find_available_port() {
     local port=8000
-    while lsof -i :$port &>/dev/null; do
-        echo "端口 $port 被占用，尝试端口 $((port+1))" >&2
-        port=$((port+1))
-    done
+    if lsof -i :$port &>/dev/null; then
+        echo "端口 $port 被占用，停止占用进程..." >&2
+        pkill -f "uvicorn.*$port" || true
+        sleep 1
+        # 再次检查是否仍然被占用
+        if lsof -i :$port &>/dev/null; then
+            echo "无法停止占用进程，尝试端口 $((port+1))" >&2
+            port=$((port+1))
+        else
+            echo "端口 $port 已释放" >&2
+        fi
+    fi
     echo $port
 }
 

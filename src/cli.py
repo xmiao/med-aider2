@@ -123,11 +123,16 @@ def interactive(ctx):
                 continue
             
             # 显示思考中...
+            console.print("[dim]正在发送请求到智能体...[/dim]")
             with console.status("[bold green]智能体正在思考...[/bold green]"):
                 result = cli_instance.chat(user_input)
             
             if result and result.get('success'):
                 response_text = result.get('response', '')
+                
+                # 显示交互过程
+                console.print(f"[dim]请求时间: {result.get('timestamp', '未知')}[/dim]")
+                console.print(f"[dim]会话ID: {result.get('session_id', '未知')}[/dim]")
                 
                 # 使用Markdown格式显示响应
                 md = Markdown(response_text)
@@ -136,6 +141,10 @@ def interactive(ctx):
                     title="[bold green]智能体[/bold green]",
                     border_style="green"
                 ))
+                
+                # 显示响应统计
+                response_length = len(response_text)
+                console.print(f"[dim]响应长度: {response_length} 字符[/dim]")
             else:
                 error_msg = result.get('error', '未知错误') if result else '连接失败'
                 console.print(f"[red]错误: {error_msg}[/red]")

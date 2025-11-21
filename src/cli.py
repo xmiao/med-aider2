@@ -21,9 +21,39 @@ console = Console()
 class MedAiderCLI:
     """Med-Aider2 命令行界面"""
     
-    def __init__(self, api_url: str = "http://localhost:8000"):
-        self.api_url = api_url
+    def __init__(self, api_url: str = None):
+        self.api_url = api_url or self._find_available_server()
         self.session_id = "cli_session"
+    
+    def _find_available_server(self) -> str:
+        """自动寻找可用的服务器端口"""
+        import socket
+        from contextlib import closing
+        
+        # 尝试的端口范围
+        ports_to_try = [8000, 8001, 8002, 8003, 8004, 8005, 8006, 8007, 8008, 8009, 8010]
+        
+        for port in ports_to_try:
+            # 首先检查端口是否被占用
+            with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as sock:
+                if sock.connect_ex(('localhost', port)) == 0:
+                    # 端口被占用，检查是否是Med-Aider2服务器
+                    api_url = f"http://localhost:{port}"
+                    try:
+                        response = requests.get(f"{api_url}/health", timeout=2)
+                        if response.status_code == 200:
+                            health_data = response.json()
+                            if health_data.get('status') == 'healthy':
+                                print(f"✅ 找到运行中的服务器: {api_url}")
+                                return api_url
+                    except:
+                        continue
+        
+        # 如果没有找到可用的服务器
+        print("❌ 错误: 未找到运行中的Med-Aider2服务器")
+        print("请先启动服务器: bash start_server.sh")
+        print("或手动指定服务器地址: python -m src.cli --api-url http://localhost:端口号 interactive")
+        raise SystemExit(1)
     
     def test_connection(self) -> bool:
         """测试API连接"""
@@ -42,7 +72,7 @@ class MedAiderCLI:
                     "message": message,
                     "session_id": self.session_id
                 },
-                timeout=30
+                timeout=120  # 增加超时时间到120秒，适应复杂的临床推理
             )
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -70,7 +100,7 @@ class MedAiderCLI:
 
 
 @click.group()
-@click.option('--api-url', default='http://localhost:8000', help='API服务器地址')
+@click.option('--api-url', default=None, help='API服务器地址')
 @click.pass_context
 def cli(ctx, api_url):
     """Med-Aider2 智能体命令行界面"""
@@ -98,7 +128,7 @@ def interactive(ctx):
         title="智能体终端"
     ))
     
-    for i in range(1,10):
+    while True:
         try:
             user_input = Prompt.ask("\n[bold blue]您[/bold blue]")
             
@@ -151,6 +181,9 @@ def interactive(ctx):
                 
         except KeyboardInterrupt:
             console.print("\n[yellow]程序被中断[/yellow]")
+            break
+        except EOFError:
+            console.print("\n[yellow]输入结束，退出程序[/yellow]")
             break
         except Exception as e:
             console.print(f"[red]发生错误: {e}[/red]")

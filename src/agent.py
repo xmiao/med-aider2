@@ -26,6 +26,7 @@ from src.optimizations import (
     cache_result, time_operation, async_executor, 
     optimize_patient_info_extraction, get_performance_summary
 )
+from src.mcp_tools import call_mcp_tool, get_available_patients
 
 
 # 配置日志
@@ -325,31 +326,74 @@ class RecursiveAnalysisAgent:
         tool_type = task.get("tool_type", "")
         description = task.get("description", "")
         
-        # 这里可以集成实际的MCP工具调用
-        # 目前使用模拟的工具调用
-        if tool_type == "search":
-            # 模拟互联网搜索
+        # 使用实际的MCP工具调用
+        if tool_type == "emr_search":
+            # 搜索患者病历
             search_query = self._extract_search_query(description)
+            symptoms = self._extract_symptoms_from_query(search_query)
+            result = call_mcp_tool("search_patients_by_symptoms", symptoms=symptoms)
             return {
-                "tool": "internet_search",
+                "tool": "emr_search",
                 "query": search_query,
-                "result": f"模拟搜索结果: 关于'{search_query}'的临床证据",
-                "evidence_level": "模拟证据等级B"
+                "result": result,
+                "evidence_level": "EMR数据库"
             }
-        elif tool_type == "info":
-            # 模拟信息查询
+        elif tool_type == "emr_info":
+            # 获取患者信息
+            patient_id = self._extract_patient_id(description)
+            if patient_id:
+                result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            else:
+                # 如果没有明确患者ID，获取第一个可用患者
+                available_patients = get_available_patients()
+                if available_patients:
+                    result = call_mcp_tool("get_patient_record", patient_id=available_patients[0])
+                else:
+                    result = {"success": False, "error": "没有可用的患者记录"}
             return {
-                "tool": "medical_info",
+                "tool": "emr_info",
                 "query": description,
-                "result": "模拟医学信息查询结果",
-                "source": "模拟医学数据库"
+                "result": result,
+                "source": "EMR系统"
+            }
+        elif tool_type == "emr_context":
+            # 获取EMR页面上下文
+            patient_id = self._extract_patient_id(description) or "P001"  # 默认使用P001
+            page_type = self._extract_page_type(description)
+            result = call_mcp_tool("get_emr_page_context", patient_id=patient_id, page_type=page_type)
+            return {
+                "tool": "emr_context",
+                "query": description,
+                "result": result,
+                "source": "EMR系统页面"
+            }
+        elif tool_type == "medical_history":
+            # 获取病史信息
+            patient_id = self._extract_patient_id(description) or "P001"
+            result = call_mcp_tool("get_medical_history", patient_id=patient_id)
+            return {
+                "tool": "medical_history",
+                "query": description,
+                "result": result,
+                "source": "EMR病史记录"
+            }
+        elif tool_type == "treatment_plan":
+            # 获取治疗计划
+            patient_id = self._extract_patient_id(description) or "P001"
+            result = call_mcp_tool("get_treatment_plan", patient_id=patient_id)
+            return {
+                "tool": "treatment_plan",
+                "query": description,
+                "result": result,
+                "source": "EMR治疗计划"
             }
         else:
+            # 通用工具调用
             return {
                 "tool": "generic",
                 "query": description,
                 "result": "通用工具调用结果",
-                "note": "需要实际MCP工具集成"
+                "note": "需要更具体的工具类型"
             }
     
     def _extract_search_query(self, description: str) -> str:
@@ -372,6 +416,41 @@ class RecursiveAnalysisAgent:
         except:
             # 如果提取失败，返回原始描述
             return description
+    
+    def _extract_symptoms_from_query(self, query: str) -> List[str]:
+        """从查询中提取症状"""
+        # 简单的症状提取逻辑
+        common_symptoms = ["发热", "咳嗽", "头痛", "腹痛", "腹泻", "胸闷", "气短", "心悸", "乏力", "恶心"]
+        found_symptoms = []
+        
+        for symptom in common_symptoms:
+            if symptom in query:
+                found_symptoms.append(symptom)
+        
+        return found_symptoms if found_symptoms else ["发热"]  # 默认返回发热
+    
+    def _extract_patient_id(self, description: str) -> Optional[str]:
+        """从描述中提取患者ID"""
+        # 简单的患者ID提取逻辑
+        import re
+        patient_pattern = r'[Pp]\d{3}'
+        matches = re.findall(patient_pattern, description)
+        if matches:
+            return matches[0].upper()
+        
+        # 如果没有明确ID，返回None
+        return None
+    
+    def _extract_page_type(self, description: str) -> str:
+        """从描述中提取页面类型"""
+        if "概览" in description or "overview" in description.lower():
+            return "overview"
+        elif "实验室" in description or "lab" in description.lower():
+            return "labs"
+        elif "药物" in description or "medication" in description.lower():
+            return "medications"
+        else:
+            return "current"
 
 
 class ClinicalReasoningAgent:

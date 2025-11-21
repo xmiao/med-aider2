@@ -1,6 +1,6 @@
 """
-Med-Aider2 MCP EMR服务器（简化版）
-基于Model Context Protocol标准的EMR系统服务器实现 - 简化版本
+EMR服务器类
+符合Model Context Protocol标准的EMR系统服务器实现
 """
 
 import json
@@ -12,11 +12,11 @@ from datetime import datetime
 logger = logging.getLogger(__name__)
 
 
-class MCPEMRServer:
-    """MCP EMR服务器类"""
+class EMRServer:
+    """EMR服务器类 - 符合MCP标准"""
     
     def __init__(self, data_dir: str = "data/patient_records"):
-        """初始化MCP EMR服务器"""
+        """初始化EMR服务器"""
         self.data_dir = data_dir
         self.patient_records = {}
         self._load_patient_records()
@@ -330,178 +330,3 @@ class MCPEMRServer:
             return "中等风险"
         else:
             return "低风险"
-
-
-# MCP兼容的工具定义
-MCP_TOOLS = [
-    {
-        "name": "get_patient_record",
-        "description": "获取患者完整病历信息",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID (例如: P001, P002)"
-                }
-            },
-            "required": ["patient_id"]
-        }
-    },
-    {
-        "name": "get_emr_page_context",
-        "description": "获取EMR页面上下文信息",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID"
-                },
-                "page_type": {
-                    "type": "string",
-                    "description": "页面类型: current, overview, labs, medications",
-                    "default": "current"
-                }
-            },
-            "required": ["patient_id"]
-        }
-    },
-    {
-        "name": "search_patients_by_symptoms",
-        "description": "根据症状搜索匹配的患者",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "symptoms": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "症状列表"
-                }
-            },
-            "required": ["symptoms"]
-        }
-    },
-    {
-        "name": "get_medical_history",
-        "description": "获取患者详细病史信息",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID"
-                }
-            },
-            "required": ["patient_id"]
-        }
-    },
-    {
-        "name": "get_treatment_plan",
-        "description": "获取患者治疗计划",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID"
-                }
-            },
-            "required": ["patient_id"]
-        }
-    },
-    {
-        "name": "get_available_patients",
-        "description": "获取可用的患者列表",
-        "inputSchema": {
-            "type": "object",
-            "properties": {}
-        }
-    }
-]
-
-
-def call_mcp_tool(tool_name: str, **kwargs) -> Dict[str, Any]:
-    """
-    调用MCP工具
-    
-    Args:
-        tool_name: 工具名称
-        **kwargs: 工具参数
-        
-    Returns:
-        工具调用结果
-    """
-    emr_server = MCPEMRServer()
-    
-    try:
-        if tool_name == "get_patient_record":
-            patient_id = kwargs.get("patient_id")
-            return emr_server.get_patient_record(patient_id)
-        
-        elif tool_name == "get_emr_page_context":
-            patient_id = kwargs.get("patient_id")
-            page_type = kwargs.get("page_type", "current")
-            return emr_server.get_emr_page_context(patient_id, page_type)
-        
-        elif tool_name == "search_patients_by_symptoms":
-            symptoms = kwargs.get("symptoms", [])
-            return emr_server.search_patients_by_symptoms(symptoms)
-        
-        elif tool_name == "get_medical_history":
-            patient_id = kwargs.get("patient_id")
-            return emr_server.get_medical_history(patient_id)
-        
-        elif tool_name == "get_treatment_plan":
-            patient_id = kwargs.get("patient_id")
-            return emr_server.get_treatment_plan(patient_id)
-        
-        elif tool_name == "get_available_patients":
-            patients = emr_server.get_available_patients()
-            return {"success": True, "available_patients": patients}
-        
-        else:
-            return {
-                "success": False,
-                "error": f"未知工具: {tool_name}",
-                "available_tools": [tool["name"] for tool in MCP_TOOLS]
-            }
-            
-    except Exception as e:
-        logger.error(f"MCP工具调用失败 {tool_name}: {str(e)}")
-        return {
-            "success": False,
-            "error": f"工具调用异常: {str(e)}"
-        }
-
-
-def get_available_patients() -> List[str]:
-    """获取可用的患者列表"""
-    emr_server = MCPEMRServer()
-    return emr_server.get_available_patients()
-
-
-def list_mcp_tools() -> List[Dict]:
-    """列出可用的MCP工具"""
-    return MCP_TOOLS
-
-
-if __name__ == "__main__":
-    # 简单的命令行测试
-    print("Med-Aider2 MCP EMR服务器")
-    print("=" * 40)
-    
-    emr_server = MCPEMRServer()
-    patients = emr_server.get_available_patients()
-    
-    print(f"已加载 {len(patients)} 个患者记录:")
-    for patient_id in patients:
-        record = emr_server.get_patient_record(patient_id)
-        if record.get("success"):
-            patient_data = record["record"]
-            print(f"  - {patient_id}: {patient_data.get('name')} ({patient_data.get('age')}岁)")
-            print(f"    主诉: {patient_data.get('current_visit', {}).get('chief_complaint')}")
-    
-    print(f"\n可用MCP工具: {len(MCP_TOOLS)} 个")
-    for tool in MCP_TOOLS:
-        print(f"  - {tool['name']}: {tool['description']}")

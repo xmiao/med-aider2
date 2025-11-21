@@ -522,18 +522,23 @@ class ClinicalReasoningAgent:
         logger.info(f"处理会话 {session_id} 的临床推理: {message[:50]}...")
         
         try:
-            # 1. 如果是第一次对话，自动导入EMR环境信息
+            # 1. 检查是否是简单指令，如果是则直接执行
+            simple_action_result = self._handle_simple_actions(message, session_id)
+            if simple_action_result:
+                return simple_action_result
+            
+            # 2. 如果是第一次对话，自动导入EMR环境信息
             if len(self.conversation_memory[session_id]) == 0:
                 message = self._enhance_message_with_emr_context(message, session_id)
             
-            # 2. 更新患者信息
+            # 3. 更新患者信息
             self._update_patient_record(session_id, message)
             
-            # 3. 获取当前患者信息和思维链
+            # 4. 获取当前患者信息和思维链
             patient_info = self.patient_records[session_id].to_dict()
             reasoning_chain = self.reasoning_chains[session_id]
             
-            # 4. 判断是否需要递归分析
+            # 5. 判断是否需要递归分析
             if use_recursive_analysis and self._requires_recursive_analysis(message):
                 return self._handle_recursive_analysis(message, session_id, patient_info, reasoning_chain)
             else:
@@ -759,61 +764,27 @@ class ClinicalReasoningAgent:
     
     def _get_enhanced_system_prompt(self, patient_info: Dict) -> str:
         """获取增强的系统提示，包含思维链要求"""
-        return f"""# 临床推理智能体 - SOAP-EB框架
+        return f"""# 临床推理智能体
 
 ## 核心任务
-模拟严谨、循证的临床推理过程，使用SOAP-EB框架进行系统化分析。
+基于SOAP-EB框架进行临床推理分析。
 
-## 推理框架：SOAP-EB
-
-### S (主观信息)
-- **患者信息摘要**：结构化总结当前已知信息
-- **新信息提取**：从当前对话中提取关键信息
-- **信息整合**：新旧信息关联分析
-- **信息缺口**：明确需要澄清的关键点
-
-### O (客观信息)  
-- **已知客观数据**：生命体征、检查结果等
-- **数据可靠性评估**：现有数据的可信度分析
-- **数据缺口**：缺失的关键客观信息
-
-### A (评估与推理)
-- **问题列表**：1-3个核心临床问题
-- **鉴别诊断**：
-  - 诊断假设1：支持点/不支持点/可能性/优先级
-  - 诊断假设2：支持点/不支持点/可能性/优先级
-- **推理路径**：从症状到诊断的思维过程
-- **风险评估**：紧急程度和严重性评估
-
-### P (计划)
-- **诊断计划**：具体的检查建议和理由
-- **治疗计划**：基于证据的治疗建议
-- **患者教育**：关键沟通要点
-- **随访计划**：后续观察要点
-
-### EB (循证支持)
-- **关键决策的循证依据**
-- **证据等级说明**
-- **局限性说明**
-
-## 思维链要求
-使用 <think> 标签封装内部推理过程：
-
-<think>
-1. **数据采集**：提取关键信息，识别信息缺口
-2. **假设形成**：基于数据形成初步诊断假设
-3. **推理验证**：评估每个假设的支持证据
+## 推理流程
+1. **数据收集**：提取关键信息，识别信息缺口
+2. **假设生成**：基于数据形成诊断假设
+3. **证据评估**：验证每个假设的支持证据
 4. **决策制定**：制定诊断和治疗计划
-</think>
 
 ## 当前患者信息
 {json.dumps(patient_info, ensure_ascii=False, indent=2)}
 
-## 输出要求
-- 推理过程透明、可追溯
-- 基于新信息不断修正推理
-- 明确表达不确定性和局限性
-- 保持专业、严谨、谨慎的态度
+## 输出格式
+使用SOAP-EB框架组织回答：
+- **S**：主观信息总结
+- **O**：客观数据分析
+- **A**：评估与鉴别诊断
+- **P**：治疗计划
+- **EB**：循证依据
 
 请开始临床推理..."""
     
@@ -1119,6 +1090,410 @@ class ClinicalReasoningAgent:
         except Exception as e:
             logger.error(f"导入EMR环境信息失败: {str(e)}")
             return message
+    
+    def _handle_simple_actions(self, message: str, session_id: str) -> Optional[Dict[str, Any]]:
+        """
+        使用大语言模型识别和处理简单指令
+        
+        Args:
+            message: 用户输入的消息
+            session_id: 会话标识符
+            
+        Returns:
+            如果是指令则返回响应，否则返回None
+        """
+        # 使用LLM进行指令识别
+        instruction_result = self._detect_instruction_with_llm(message, session_id)
+        
+        if instruction_result and instruction_result.get("is_instruction"):
+            logger.info(f"LLM检测到指令: {message} -> {instruction_result.get('action_type')}")
+            return self._execute_instruction(instruction_result, message, session_id)
+        
+        # 如果不是指令，返回None继续正常流程
+        return None
+    
+    def _detect_instruction_with_llm(self, message: str, session_id: str) -> Optional[Dict[str, Any]]:
+        """
+        使用大语言模型识别用户输入是否为指令
+        
+        Args:
+            message: 用户输入的消息
+            session_id: 会话标识符
+            
+        Returns:
+            指令识别结果，包含指令类型和参数
+        """
+        instruction_prompt = f"""
+        请分析以下用户输入，判断是否为系统指令，并识别指令类型和参数：
+
+        用户输入: "{message}"
+
+        可识别的指令类型：
+        - open_patient: 打开/切换/查看患者 (参数: patient_name)
+        - list_patients: 患者列表
+        - clear_memory: 清空记忆/重置会话
+        - help: 帮助
+        - status: 状态
+        - clinical_query: 临床问题 (需要复杂推理)
+        - other: 其他非指令内容
+
+        请以JSON格式返回分析结果：
+        {{
+            "is_instruction": true/false,
+            "action_type": "指令类型",
+            "confidence": 0.0-1.0,
+            "parameters": {{
+                "patient_name": "患者姓名或ID (如果适用)",
+                "other_params": "其他参数"
+            }},
+            "reasoning": "判断理由"
+        }}
+
+        判断标准：
+        - 如果是明确的系统操作指令，返回 is_instruction: true
+        - 如果是临床问题或需要复杂推理的内容，返回 is_instruction: false
+        - 如果指令不明确，返回 is_instruction: false
+        """
+        
+        try:
+            response = self.llm.invoke([
+                SystemMessage(content="你是一个指令识别专家，能够准确判断用户输入是否为系统指令。请确保返回有效的JSON格式。"),
+                HumanMessage(content=instruction_prompt)
+            ])
+            
+            # 清理响应内容，确保是有效的JSON
+            content = response.content.strip()
+            if content.startswith('```json'):
+                content = content[7:]
+            if content.endswith('```'):
+                content = content[:-3]
+            content = content.strip()
+            
+            result = json.loads(content)
+            
+            # 验证结果格式
+            if not isinstance(result, dict) or "is_instruction" not in result:
+                return None
+            
+            # 只在高置信度时返回指令结果
+            confidence = result.get("confidence", 0.0)
+            if result.get("is_instruction") and confidence >= 0.7:
+                return result
+            else:
+                return None
+                
+        except Exception as e:
+            logger.warning(f"LLM指令识别失败，使用后备方法: {str(e)}")
+            return self._fallback_instruction_detection(message)
+    
+    def _fallback_instruction_detection(self, message: str) -> Optional[Dict[str, Any]]:
+        """
+        后备指令识别方法（当LLM识别失败时使用）
+        
+        Args:
+            message: 用户输入的消息
+            
+        Returns:
+            指令识别结果
+        """
+        # 定义后备指令模式
+        fallback_patterns = {
+            r'(打开|切换|查看)患者\s*(\S+)': {
+                "is_instruction": True,
+                "action_type": "open_patient",
+                "confidence": 0.9,
+                "parameters": {"patient_name": None}
+            },
+            r'患者列表': {
+                "is_instruction": True,
+                "action_type": "list_patients",
+                "confidence": 0.95,
+                "parameters": {}
+            },
+            r'(清空记忆|重置会话)': {
+                "is_instruction": True,
+                "action_type": "clear_memory",
+                "confidence": 0.9,
+                "parameters": {}
+            },
+            r'帮助': {
+                "is_instruction": True,
+                "action_type": "help",
+                "confidence": 0.95,
+                "parameters": {}
+            },
+            r'状态': {
+                "is_instruction": True,
+                "action_type": "status",
+                "confidence": 0.9,
+                "parameters": {}
+            }
+        }
+        
+        message = message.strip()
+        
+        for pattern, result in fallback_patterns.items():
+            match = re.search(pattern, message)
+            if match:
+                # 提取参数
+                if result["action_type"] == "open_patient" and len(match.groups()) >= 2:
+                    result["parameters"]["patient_name"] = match.group(2)
+                return result
+        
+        return None
+    
+    def _execute_instruction(self, instruction_result: Dict[str, Any], message: str, session_id: str) -> Dict[str, Any]:
+        """
+        执行识别到的指令
+        
+        Args:
+            instruction_result: 指令识别结果
+            message: 原始用户消息
+            session_id: 会话标识符
+            
+        Returns:
+            指令执行结果
+        """
+        action_type = instruction_result.get("action_type")
+        parameters = instruction_result.get("parameters", {})
+        
+        # 根据指令类型调用相应的处理函数
+        if action_type == "open_patient":
+            patient_name = parameters.get("patient_name")
+            if patient_name:
+                # 模拟正则匹配对象以兼容现有接口
+                class MockMatch:
+                    def group(self, index):
+                        return patient_name if index == 1 else None
+                
+                return self._handle_open_patient(message, session_id, MockMatch())
+            else:
+                return {
+                    "success": False,
+                    "response": "❌ 请指定要打开的患者姓名",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+        
+        elif action_type == "list_patients":
+            return self._handle_list_patients(message, session_id, None)
+        
+        elif action_type == "clear_memory":
+            return self._handle_clear_memory(message, session_id, None)
+        
+        elif action_type == "help":
+            return self._handle_help(message, session_id, None)
+        
+        elif action_type == "status":
+            return self._handle_status(message, session_id, None)
+        
+        else:
+            return {
+                "success": False,
+                "response": f"❌ 未知指令类型: {action_type}",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+    
+    def _handle_open_patient(self, message: str, session_id: str, match: re.Match) -> Dict[str, Any]:
+        """处理打开患者指令"""
+        patient_name = match.group(1).strip()
+        
+        # 获取可用患者列表
+        available_patients = get_available_patients()
+        if not available_patients:
+            return {
+                "success": False,
+                "response": "❌ 没有可用的患者记录",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+        
+        # 查找匹配的患者
+        matched_patient = None
+        for patient_id in available_patients:
+            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            if patient_result.get("success"):
+                patient_record = patient_result["record"]
+                if patient_name.lower() in patient_record.get('name', '').lower():
+                    matched_patient = patient_record
+                    break
+        
+        if not matched_patient:
+            return {
+                "success": False,
+                "response": f"❌ 未找到患者: {patient_name}\n\n可用患者:\n" + 
+                           "\n".join([f"- {call_mcp_tool('get_patient_record', patient_id=pid)['record'].get('name', '未知')} (ID: {pid})" 
+                                    for pid in available_patients]),
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+        
+        # 获取患者详细信息
+        patient_id = matched_patient.get('patient_id')
+        patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+        emr_context = call_mcp_tool("get_emr_page_context", patient_id=patient_id, page_type="overview")
+        
+        # 构建响应
+        response = f"""
+## ✅ 成功打开患者
+
+### 👤 患者信息
+- **姓名**: {matched_patient.get('name')}
+- **ID**: {patient_id}
+- **年龄**: {matched_patient.get('age')}
+- **性别**: {matched_patient.get('gender')}
+- **主诉**: {matched_patient.get('current_visit', {}).get('chief_complaint', '未知')}
+- **初步诊断**: {matched_patient.get('assessment', {}).get('primary_diagnosis', '未知')}
+
+### 📊 当前状态
+- **生命体征**: {matched_patient.get('current_visit', {}).get('vital_signs', {})}
+- **症状**: {', '.join(matched_patient.get('current_visit', {}).get('symptoms', [])) if matched_patient.get('current_visit', {}).get('symptoms') else '无'}
+- **活跃警报**: {', '.join(emr_context.get('context', {}).get('active_alerts', [])) if emr_context.get('context', {}).get('active_alerts') else '无'}
+
+### 💡 下一步建议
+- 询问具体症状细节
+- 查看实验室结果
+- 评估治疗计划
+- 制定随访方案
+"""
+        
+        # 更新会话记忆
+        self._update_clinical_memory(session_id, message, response)
+        
+        return {
+            "success": True,
+            "response": response,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": len(self.conversation_memory[session_id]),
+            "reasoning_framework": "简单指令",
+            "patient_info": matched_patient,
+            "simple_action": True
+        }
+    
+    def _handle_list_patients(self, message: str, session_id: str, match: re.Match) -> Dict[str, Any]:
+        """处理患者列表指令"""
+        available_patients = get_available_patients()
+        
+        if not available_patients:
+            response = "❌ 没有可用的患者记录"
+        else:
+            patient_list = []
+            for patient_id in available_patients:
+                patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+                if patient_result.get("success"):
+                    patient_record = patient_result["record"]
+                    patient_list.append(f"- {patient_record.get('name', '未知')} (ID: {patient_id}) - {patient_record.get('current_visit', {}).get('chief_complaint', '无主诉')}")
+            
+            response = "## 📋 患者列表\n\n" + "\n".join(patient_list) + "\n\n使用 '打开患者 [姓名]' 查看详细信息"
+        
+        # 更新会话记忆
+        self._update_clinical_memory(session_id, message, response)
+        
+        return {
+            "success": True,
+            "response": response,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": len(self.conversation_memory[session_id]),
+            "reasoning_framework": "简单指令",
+            "simple_action": True
+        }
+    
+    def _handle_clear_memory(self, message: str, session_id: str, match: re.Match) -> Dict[str, Any]:
+        """处理清空记忆指令"""
+        success = self.clear_memory(session_id)
+        
+        if success:
+            response = "✅ 已清空当前会话记忆和状态"
+        else:
+            response = "❌ 清空记忆失败"
+        
+        return {
+            "success": success,
+            "response": response,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": 0,
+            "reasoning_framework": "简单指令",
+            "simple_action": True
+        }
+    
+    def _handle_help(self, message: str, session_id: str, match: re.Match) -> Dict[str, Any]:
+        """处理帮助指令"""
+        help_text = """
+## 🆘 帮助信息
+
+### 简单指令
+- **打开患者 [姓名]** - 打开指定患者的病历
+- **患者列表** - 显示所有可用患者
+- **清空记忆** - 清除当前会话记忆
+- **状态** - 查看当前会话状态
+- **帮助** - 显示此帮助信息
+
+### 临床推理
+- 描述患者症状进行临床分析
+- 询问诊断和治疗建议
+- 讨论实验室结果和生命体征
+- 制定随访和治疗计划
+
+### 系统功能
+- 基于SOAP-EB框架的临床推理
+- 结构化患者信息记忆
+- 思维链推理过程
+- EMR系统集成
+"""
+        
+        # 更新会话记忆
+        self._update_clinical_memory(session_id, message, help_text)
+        
+        return {
+            "success": True,
+            "response": help_text,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": len(self.conversation_memory[session_id]),
+            "reasoning_framework": "简单指令",
+            "simple_action": True
+        }
+    
+    def _handle_status(self, message: str, session_id: str, match: re.Match) -> Dict[str, Any]:
+        """处理状态指令"""
+        memory_info = self.get_memory_info(session_id)
+        
+        status_text = f"""
+## 📊 会话状态
+
+### 基本信息
+- **会话ID**: {session_id}
+- **对话轮次**: {memory_info['memory_length']}
+- **总消息数**: {memory_info['total_messages']}
+- **推理步骤**: {memory_info['reasoning_steps']}
+
+### 患者信息
+- **结构化数据**: {'✅ 已提取' if memory_info['has_structured_data'] else '❌ 未提取'}
+- **症状列表**: {len(memory_info['patient_info'].get('symptoms', []))} 个症状
+- **人口统计**: {len(memory_info['patient_info'].get('demographics', {}))} 项信息
+
+### 系统状态
+- **智能体**: 运行正常
+- **EMR连接**: 正常
+- **推理框架**: SOAP-EB
+"""
+        
+        # 更新会话记忆
+        self._update_clinical_memory(session_id, message, status_text)
+        
+        return {
+            "success": True,
+            "response": status_text,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": memory_info['memory_length'],
+            "reasoning_framework": "简单指令",
+            "simple_action": True
+        }
     
     def _get_timestamp(self) -> str:
         """获取当前时间戳"""

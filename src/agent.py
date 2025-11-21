@@ -54,26 +54,88 @@ class PatientRecord:
             "timeline": self.timeline
         }
     
-    def update_from_text(self, text: str) -> None:
-        """从文本中提取并更新患者信息"""
-        # 这里可以添加更复杂的NLP处理来提取结构化信息
-        # 目前使用简单的关键词匹配
-        if "岁" in text:
-            age_match = re.search(r'(\d+)岁', text)
-            if age_match:
-                self.demographics["age"] = int(age_match.group(1))
+    def update_from_text(self, text: str, llm: ChatOpenAI = None) -> None:
+        """从文本中提取并更新患者信息（使用LLM分析）"""
+        extraction_prompt = f"""
+        请从以下临床文本中提取患者信息，并以JSON格式返回：
+
+        文本: {text}
+
+        请提取以下信息：
+        - 年龄（如果提到）
+        - 性别（如果提到）
+        - 症状列表
+        - 病史（如果提到）
+        - 生命体征（如果提到）
+        - 实验室结果（如果提到）
+
+        返回格式：
+        {{
+            "demographics": {{
+                "age": 年龄数字或null,
+                "gender": "male/female/unknown"
+            }},
+            "symptoms": ["症状1", "症状2", ...],
+            "medical_history": {{
+                "conditions": ["疾病1", "疾病2", ...],
+                "medications": ["药物1", "药物2", ...]
+            }},
+            "vital_signs": {{
+                "blood_pressure": "血压值或null",
+                "heart_rate": "心率值或null",
+                "temperature": "体温值或null"
+            }}
+        }}
+
+        如果没有提到某项信息，请使用null或空数组。
+        """
         
-        if "男" in text:
-            self.demographics["gender"] = "male"
-        elif "女" in text:
-            self.demographics["gender"] = "female"
-        
-        # 症状提取（简化版本）
-        symptom_keywords = ["发热", "咳嗽", "头痛", "胸痛", "腹痛", "恶心", "呕吐", "腹泻"]
-        for symptom in symptom_keywords:
-            if symptom in text:
-                if symptom not in self.symptoms:
-                    self.symptoms.append(symptom)
+        try:
+            response = llm.invoke([
+                SystemMessage(content="你是一个临床信息提取专家，能够从文本中准确提取患者信息。"),
+                HumanMessage(content=extraction_prompt)
+            ])
+            
+            # 清理响应内容
+            content = response.content.strip()
+            if content.startswith('```json'):
+                content = content[7:]
+            if content.endswith('```'):
+                content = content[:-3]
+            content = content.strip()
+            
+            extracted_info = json.loads(content)
+            
+            # 更新患者信息
+            if extracted_info.get("demographics"):
+                demographics = extracted_info["demographics"]
+                if demographics.get("age"):
+                    self.demographics["age"] = demographics["age"]
+                if demographics.get("gender") and demographics["gender"] != "unknown":
+                    self.demographics["gender"] = demographics["gender"]
+            
+            if extracted_info.get("symptoms"):
+                for symptom in extracted_info["symptoms"]:
+                    if symptom and symptom not in self.symptoms:
+                        self.symptoms.append(symptom)
+            
+            if extracted_info.get("medical_history"):
+                medical_history = extracted_info["medical_history"]
+                if medical_history.get("conditions"):
+                    self.medical_history["conditions"] = medical_history["conditions"]
+                if medical_history.get("medications"):
+                    self.medical_history["medications"] = medical_history["medications"]
+            
+            if extracted_info.get("vital_signs"):
+                vital_signs = extracted_info["vital_signs"]
+                for key, value in vital_signs.items():
+                    if value and value != "null":
+                        self.vital_signs[key] = value
+                        
+        except Exception as e:
+            logger.warning(f"LLM信息提取失败，使用后备方法: {str(e)}")
+            # 使用后备方法
+            self.update_from_text(text)
 
 
 class ReasoningChain:
@@ -108,6 +170,205 @@ class ReasoningChain:
         return md
 
 
+class RecursiveAnalysisAgent:
+    """递归分析和决策智能体"""
+    
+    def __init__(self, base_agent):
+        self.base_agent = base_agent
+        self.task_queue = []
+        self.completed_tasks = []
+        self.current_analysis = {}
+    
+    def analyze_and_plan(self, user_input: str) -> Dict[str, Any]:
+        """分析用户输入并制定递归执行计划"""
+        analysis_prompt = f"""
+        请分析以下用户输入，制定一个递归执行计划：
+
+        用户输入: {user_input}
+
+        分析要求：
+        1. 识别核心任务和目标
+        2. 分解为可执行的子任务
+        3. 评估是否需要外部工具（如互联网搜索证据）
+        4. 确定任务执行的优先级和依赖关系
+        5. 制定递归执行策略
+
+        请以JSON格式返回分析结果，确保格式正确：
+        {{
+            "core_task": "主要任务描述",
+            "subtasks": [
+                {{
+                    "id": 1,
+                    "description": "子任务描述",
+                    "requires_tool": true/false,
+                    "tool_type": "search/info/calculate/other",
+                    "priority": "high/medium/low",
+                    "dependencies": []
+                }}
+            ],
+            "recursive_strategy": "递归执行策略描述",
+            "expected_output": "预期输出描述"
+        }}
+        """
+        
+        try:
+            response = self.base_agent.llm.invoke([
+                SystemMessage(content="你是一个任务分析和规划专家，能够将复杂任务分解为可执行的子任务。请确保返回有效的JSON格式。"),
+                HumanMessage(content=analysis_prompt)
+            ])
+            
+            # 清理响应内容，确保是有效的JSON
+            content = response.content.strip()
+            if content.startswith('```json'):
+                content = content[7:]
+            if content.endswith('```'):
+                content = content[:-3]
+            content = content.strip()
+            
+            analysis_result = json.loads(content)
+            self.current_analysis = analysis_result
+            self.task_queue = analysis_result.get("subtasks", [])
+            
+            return analysis_result
+        except Exception as e:
+            logger.error(f"任务分析失败: {str(e)}")
+            # 返回默认的分析结果
+            return {
+                "core_task": "分析复杂临床病例",
+                "subtasks": [
+                    {
+                        "id": 1,
+                        "description": "评估患者症状和病史",
+                        "requires_tool": False,
+                        "tool_type": "",
+                        "priority": "high",
+                        "dependencies": []
+                    },
+                    {
+                        "id": 2,
+                        "description": "查找相关临床指南和证据",
+                        "requires_tool": True,
+                        "tool_type": "search",
+                        "priority": "high",
+                        "dependencies": [1]
+                    },
+                    {
+                        "id": 3,
+                        "description": "制定诊断和治疗计划",
+                        "requires_tool": False,
+                        "tool_type": "",
+                        "priority": "medium",
+                        "dependencies": [1, 2]
+                    }
+                ],
+                "recursive_strategy": "按优先级顺序执行，先完成基础评估再查找证据最后制定计划",
+                "expected_output": "完整的临床分析和治疗建议"
+            }
+    
+    def execute_recursive_plan(self, session_id: str = "default") -> Dict[str, Any]:
+        """递归执行任务计划"""
+        if not self.task_queue:
+            return {"success": True, "message": "没有待执行任务", "completed_tasks": self.completed_tasks}
+        
+        execution_results = []
+        
+        while self.task_queue:
+            task = self.task_queue.pop(0)
+            logger.info(f"执行任务 {task['id']}: {task['description']}")
+            
+            try:
+                # 执行任务
+                if task.get("requires_tool", False):
+                    # 需要工具调用的任务
+                    tool_result = self._call_tool(task, session_id)
+                    execution_results.append({
+                        "task_id": task["id"],
+                        "description": task["description"],
+                        "result": tool_result,
+                        "tool_used": True
+                    })
+                else:
+                    # 使用基础智能体处理的任务
+                    base_result = self.base_agent.chat(task["description"], session_id)
+                    execution_results.append({
+                        "task_id": task["id"],
+                        "description": task["description"],
+                        "result": base_result,
+                        "tool_used": False
+                    })
+                
+                self.completed_tasks.append(task)
+                
+            except Exception as e:
+                logger.error(f"任务执行失败: {str(e)}")
+                execution_results.append({
+                    "task_id": task["id"],
+                    "description": task["description"],
+                    "error": str(e),
+                    "tool_used": task.get("requires_tool", False)
+                })
+        
+        return {
+            "success": True,
+            "execution_results": execution_results,
+            "completed_tasks": len(self.completed_tasks),
+            "analysis": self.current_analysis
+        }
+    
+    def _call_tool(self, task: Dict, session_id: str) -> Dict[str, Any]:
+        """调用MCP工具"""
+        tool_type = task.get("tool_type", "")
+        description = task.get("description", "")
+        
+        # 这里可以集成实际的MCP工具调用
+        # 目前使用模拟的工具调用
+        if tool_type == "search":
+            # 模拟互联网搜索
+            search_query = self._extract_search_query(description)
+            return {
+                "tool": "internet_search",
+                "query": search_query,
+                "result": f"模拟搜索结果: 关于'{search_query}'的临床证据",
+                "evidence_level": "模拟证据等级B"
+            }
+        elif tool_type == "info":
+            # 模拟信息查询
+            return {
+                "tool": "medical_info",
+                "query": description,
+                "result": "模拟医学信息查询结果",
+                "source": "模拟医学数据库"
+            }
+        else:
+            return {
+                "tool": "generic",
+                "query": description,
+                "result": "通用工具调用结果",
+                "note": "需要实际MCP工具集成"
+            }
+    
+    def _extract_search_query(self, description: str) -> str:
+        """从任务描述中提取搜索查询"""
+        # 使用LLM提取搜索关键词
+        extract_prompt = f"""
+        从以下临床任务描述中提取最相关的搜索关键词：
+        
+        任务描述: {description}
+        
+        请返回一个简洁的搜索查询字符串，专注于临床证据和医学信息。
+        """
+        
+        try:
+            response = self.base_agent.llm.invoke([
+                SystemMessage(content="你是一个搜索查询提取专家，能够从临床任务中提取精准的搜索关键词。"),
+                HumanMessage(content=extract_prompt)
+            ])
+            return response.content.strip()
+        except:
+            # 如果提取失败，返回原始描述
+            return description
+
+
 class ClinicalReasoningAgent:
     """
     临床推理智能体
@@ -120,6 +381,8 @@ class ClinicalReasoningAgent:
     - 反思与元认知
     - 结构化患者信息记忆
     - 思维链输出
+    - 递归分析和决策
+    - MCP工具调用集成
     """
     
     # 常量定义
@@ -145,6 +408,9 @@ class ClinicalReasoningAgent:
         # 思维链存储
         self.reasoning_chains = defaultdict(ReasoningChain)
         
+        # 递归分析智能体
+        self.recursive_agent = RecursiveAnalysisAgent(self)
+        
         logger.info("临床推理智能体初始化完成")
     
     def _initialize_llm(self) -> ChatOpenAI:
@@ -157,13 +423,14 @@ class ClinicalReasoningAgent:
             base_url=config.OPENAI_BASE_URL
         )
     
-    def chat(self, message: str, session_id: str = "default") -> Dict[str, Any]:
+    def chat(self, message: str, session_id: str = "default", use_recursive_analysis: bool = True) -> Dict[str, Any]:
         """
         与智能体进行临床推理对话
         
         Args:
             message: 用户输入的消息内容
             session_id: 会话标识符
+            use_recursive_analysis: 是否使用递归分析
             
         Returns:
             包含临床推理过程和结果的响应
@@ -178,31 +445,170 @@ class ClinicalReasoningAgent:
             patient_info = self.patient_records[session_id].to_dict()
             reasoning_chain = self.reasoning_chains[session_id]
             
-            # 3. 构建增强的临床推理消息
-            messages = self._build_clinical_reasoning_messages(message, session_id, patient_info)
-            
-            # 4. 调用语言模型获取临床推理响应
-            response = self.llm.invoke(messages)
-            
-            # 5. 解析响应并更新思维链
-            structured_response = self._parse_and_update_reasoning(session_id, response.content)
-            
-            # 6. 更新会话记忆
-            self._update_clinical_memory(session_id, message, structured_response["formatted_response"])
-            
-            # 7. 返回增强的临床推理响应
-            return self._build_enhanced_response(
-                structured_response, session_id, patient_info, reasoning_chain
-            )
+            # 3. 判断是否需要递归分析
+            if use_recursive_analysis and self._requires_recursive_analysis(message):
+                return self._handle_recursive_analysis(message, session_id, patient_info, reasoning_chain)
+            else:
+                # 使用标准临床推理流程
+                return self._handle_standard_clinical_reasoning(message, session_id, patient_info, reasoning_chain)
             
         except Exception as e:
             logger.error(f"临床推理处理失败: {str(e)}")
             return self._build_error_response(str(e), session_id)
     
+    def _requires_recursive_analysis(self, message: str) -> bool:
+        """判断是否需要递归分析"""
+        # 使用LLM分析是否需要复杂任务分解
+        analysis_prompt = f"""
+        分析以下用户输入，判断是否需要复杂的任务分解和递归执行：
+        
+        用户输入: {message}
+        
+        判断标准：
+        - 是否包含多个独立的任务或问题？
+        - 是否需要外部信息或工具支持？
+        - 是否需要分步骤执行？
+        - 是否涉及复杂的决策过程？
+        
+        请返回JSON格式：
+        {{
+            "requires_recursive": true/false,
+            "reason": "判断理由",
+            "complexity_level": "low/medium/high"
+        }}
+        """
+        
+        try:
+            response = self.llm.invoke([
+                SystemMessage(content="你是一个任务复杂度分析专家。"),
+                HumanMessage(content=analysis_prompt)
+            ])
+            result = json.loads(response.content)
+            return result.get("requires_recursive", False)
+        except:
+            # 如果分析失败，默认使用标准流程
+            return False
+    
+    def _handle_recursive_analysis(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
+        """处理递归分析任务"""
+        logger.info(f"启动递归分析: {message[:50]}...")
+        
+        # 1. 分析和规划
+        analysis_result = self.recursive_agent.analyze_and_plan(message)
+        
+        # 2. 执行递归计划
+        execution_result = self.recursive_agent.execute_recursive_plan(session_id)
+        
+        # 3. 整合结果
+        final_response = self._integrate_recursive_results(analysis_result, execution_result, session_id)
+        
+        # 4. 更新记忆
+        self._update_clinical_memory(session_id, message, final_response)
+        
+        return {
+            "success": True,
+            "response": final_response,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": len(self.conversation_memory[session_id]),
+            "reasoning_framework": "递归SOAP-EB",
+            "patient_info": patient_info,
+            "recursive_analysis": True,
+            "analysis_result": analysis_result,
+            "execution_result": execution_result
+        }
+    
+    def _handle_standard_clinical_reasoning(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
+        """处理标准临床推理"""
+        # 构建增强的临床推理消息
+        messages = self._build_clinical_reasoning_messages(message, session_id, patient_info)
+        
+        # 调用语言模型获取临床推理响应
+        response = self.llm.invoke(messages)
+        
+        # 解析响应并更新思维链
+        structured_response = self._parse_and_update_reasoning(session_id, response.content)
+        
+        # 更新会话记忆
+        self._update_clinical_memory(session_id, message, structured_response["formatted_response"])
+        
+        # 返回增强的临床推理响应
+        return self._build_enhanced_response(
+            structured_response, session_id, patient_info, reasoning_chain
+        )
+    
+    def _integrate_recursive_results(self, analysis_result: Dict, execution_result: Dict, session_id: str) -> str:
+        """整合递归分析结果"""
+        # 构建综合响应
+        response_parts = []
+        
+        # 1. 分析概览
+        response_parts.append("## 🔄 递归分析概览")
+        response_parts.append(f"**核心任务**: {analysis_result.get('core_task', '未知')}")
+        response_parts.append(f"**执行策略**: {analysis_result.get('recursive_strategy', '未知')}")
+        response_parts.append("")
+        
+        # 2. 任务执行结果
+        response_parts.append("## 📋 任务执行详情")
+        for task_result in execution_result.get("execution_results", []):
+            task_id = task_result.get("task_id")
+            description = task_result.get("description")
+            tool_used = task_result.get("tool_used", False)
+            
+            response_parts.append(f"### 任务 {task_id}: {description}")
+            if tool_used:
+                response_parts.append("🔧 **工具调用结果**:")
+                tool_result = task_result.get("result", {})
+                response_parts.append(f"   - 工具类型: {tool_result.get('tool', '未知')}")
+                response_parts.append(f"   - 查询内容: {tool_result.get('query', '未知')}")
+                response_parts.append(f"   - 结果: {tool_result.get('result', '无结果')}")
+                if tool_result.get('evidence_level'):
+                    response_parts.append(f"   - 证据等级: {tool_result.get('evidence_level')}")
+            else:
+                base_result = task_result.get("result", {})
+                if base_result.get("success"):
+                    response_parts.append("✅ **临床推理结果**:")
+                    response_parts.append(base_result.get("response", "无响应"))
+                else:
+                    response_parts.append("❌ **执行失败**:")
+                    response_parts.append(base_result.get("error", "未知错误"))
+            response_parts.append("")
+        
+        # 3. 综合临床分析
+        response_parts.append("## 🧠 综合临床分析")
+        response_parts.append("基于以上任务执行结果，进行综合临床推理...")
+        
+        # 使用基础智能体进行最终综合
+        final_analysis_prompt = f"""
+        基于以下递归分析结果，进行综合临床推理：
+
+        分析概览: {analysis_result}
+        执行结果: {execution_result}
+
+        请提供：
+        1. 综合诊断评估
+        2. 基于证据的治疗建议
+        3. 风险评估和随访计划
+        4. 患者教育要点
+
+        使用SOAP-EB框架组织你的回答。
+        """
+        
+        try:
+            final_response = self.llm.invoke([
+                SystemMessage(content="你是一个临床推理专家，能够整合多个任务结果进行综合诊断。"),
+                HumanMessage(content=final_analysis_prompt)
+            ])
+            response_parts.append(final_response.content)
+        except Exception as e:
+            response_parts.append(f"综合分析失败: {str(e)}")
+        
+        return "\n".join(response_parts)
+    
     def _update_patient_record(self, session_id: str, message: str) -> None:
         """更新患者信息记录"""
         patient_record = self.patient_records[session_id]
-        patient_record.update_from_text(message)
+        patient_record.update_from_text(message, self.llm)
         
         # 添加时间线记录
         patient_record.timeline.append({

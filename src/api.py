@@ -1,7 +1,15 @@
 """
-RESTful API 服务模块
-基于FastAPI构建的智能体API接口
+Med-Aider2 RESTful API 服务模块
+基于FastAPI构建的临床思维智能体API接口
+
+主要端点：
+- /chat: 与临床智能体对话
+- /memory/*: 记忆管理相关操作
+- /health: 健康检查
+- /config: 系统配置信息
 """
+
+import logging
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -11,7 +19,12 @@ from src.agent import agent_instance
 from src.config import config
 
 
-# 定义请求和响应模型
+# 配置日志
+logger = logging.getLogger(__name__)
+
+
+# ==================== 请求/响应模型定义 ====================
+
 class ChatRequest(BaseModel):
     """聊天请求模型"""
     message: str
@@ -54,11 +67,14 @@ class HealthResponse(BaseModel):
     model: str
 
 
-# 创建FastAPI应用
+# ==================== FastAPI应用配置 ====================
+
 app = FastAPI(
-    title="Med-Aider2 智能体API",
-    description="基于LangChain的医疗助手智能体RESTful API",
-    version="1.0.0"
+    title="Med-Aider2 临床思维智能体API",
+    description="基于LangChain的临床思维医疗助手智能体RESTful API",
+    version="2.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc"
 )
 
 # 添加CORS中间件
@@ -66,27 +82,31 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # 生产环境中应该限制为特定域名
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 
 
+# ==================== API端点定义 ====================
+
 @app.get("/", response_model=Dict[str, str])
 async def root():
-    """根端点"""
+    """API根端点"""
     return {
-        "message": "欢迎使用 Med-Aider2 智能体API",
-        "version": "1.0.0",
-        "docs": "/docs"
+        "message": "欢迎使用 Med-Aider2 临床思维智能体API",
+        "version": "2.0.0",
+        "description": "具备临床思维能力的医疗助手智能体",
+        "docs": "/docs",
+        "health_check": "/health"
     }
 
 
 @app.get("/health", response_model=HealthResponse)
 async def health_check():
-    """健康检查端点"""
+    """系统健康检查端点"""
     return HealthResponse(
         status="healthy",
-        version="1.0.0",
+        version="2.0.0",
         model=config.AGENT_MODEL
     )
 
@@ -94,14 +114,18 @@ async def health_check():
 @app.post("/chat", response_model=ChatResponse)
 async def chat_with_agent(request: ChatRequest):
     """
-    与智能体对话
+    与临床思维智能体对话
+    
+    输入医疗症状描述，获取专业的临床分析和建议。
     
     Args:
-        request: 聊天请求，包含消息和会话ID
+        request: 包含消息内容和会话ID的请求
         
     Returns:
-        智能体的响应
+        智能体的临床分析响应
     """
+    logger.info(f"处理聊天请求 - 会话: {request.session_id}")
+    
     try:
         result = agent_instance.chat(
             message=request.message,
@@ -109,6 +133,7 @@ async def chat_with_agent(request: ChatRequest):
         )
         
         if result["success"]:
+            logger.info(f"聊天请求处理成功 - 会话: {request.session_id}")
             return ChatResponse(
                 success=True,
                 response=result["response"],
@@ -116,12 +141,14 @@ async def chat_with_agent(request: ChatRequest):
                 timestamp=result["timestamp"]
             )
         else:
+            logger.error(f"智能体处理失败: {result['error']}")
             raise HTTPException(
                 status_code=500,
                 detail=f"智能体处理失败: {result['error']}"
             )
             
     except Exception as e:
+        logger.error(f"服务器内部错误: {str(e)}")
         raise HTTPException(
             status_code=500,
             detail=f"服务器内部错误: {str(e)}"
@@ -131,30 +158,37 @@ async def chat_with_agent(request: ChatRequest):
 @app.post("/memory/clear", response_model=ClearMemoryResponse)
 async def clear_memory(request: ClearMemoryRequest):
     """
-    清除指定会话的记忆
+    清除指定会话的对话记忆
+    
+    用于重置对话状态，开始新的临床咨询。
     
     Args:
-        request: 清除记忆请求，包含会话ID
+        request: 包含会话ID的请求
         
     Returns:
         清除操作的结果
     """
+    logger.info(f"清除记忆请求 - 会话: {request.session_id}")
+    
     try:
         success = agent_instance.clear_memory(request.session_id)
         
         if success:
+            logger.info(f"记忆清除成功 - 会话: {request.session_id}")
             return ClearMemoryResponse(
                 success=True,
                 message=f"会话 {request.session_id} 的记忆已清除",
                 session_id=request.session_id
             )
         else:
+            logger.error("清除记忆失败")
             raise HTTPException(
                 status_code=500,
                 detail="清除记忆失败"
             )
             
     except Exception as e:
+        logger.error(f"清除记忆失败: {str(e)}")
         raise HTTPException(
             status_code=500,
             detail=f"清除记忆失败: {str(e)}"
@@ -166,16 +200,21 @@ async def get_memory_info(session_id: str = "default"):
     """
     获取指定会话的记忆信息
     
+    查看当前会话的对话历史和记忆状态。
+    
     Args:
-        session_id: 会话ID
+        session_id: 会话标识符
         
     Returns:
-        记忆信息
+        会话记忆信息
     """
+    logger.info(f"获取记忆信息 - 会话: {session_id}")
+    
     try:
         memory_info = agent_instance.get_memory_info(session_id)
         return MemoryInfoResponse(**memory_info)
     except Exception as e:
+        logger.error(f"获取记忆信息失败: {str(e)}")
         raise HTTPException(
             status_code=500,
             detail=f"获取记忆信息失败: {str(e)}"
@@ -184,7 +223,7 @@ async def get_memory_info(session_id: str = "default"):
 
 @app.get("/config")
 async def get_config():
-    """获取当前配置信息"""
+    """获取当前系统配置信息"""
     return {
         "model": config.AGENT_MODEL,
         "temperature": config.AGENT_TEMPERATURE,
@@ -194,8 +233,13 @@ async def get_config():
     }
 
 
+# ==================== 应用启动 ====================
+
 if __name__ == "__main__":
     import uvicorn
+    
+    logger.info("启动 Med-Aider2 API 服务器...")
+    
     uvicorn.run(
         app,
         host=config.HOST,

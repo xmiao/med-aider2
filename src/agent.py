@@ -237,7 +237,8 @@ class ClinicalReasoningAgent:
 **框架：SOAP-EB (Subjective, Objective, Assessment, Plan, Evidence-Based)**
 
 ## 🧠 思维链要求：
-你必须明确展示以下思维过程：
+你必须明确展示以下思维过程，使用 <think/>来封装：
+0. **患者当前收集的信息**
 
 1. **数据采集阶段**：
    - 从输入中提取哪些关键信息？
@@ -308,17 +309,19 @@ class ClinicalReasoningAgent:
         """解析响应并更新思维链"""
         reasoning_chain = self.reasoning_chains[session_id]
         
-        # 添加数据采集步骤
-        reasoning_chain.add_step("数据采集", "从患者输入中提取关键临床信息")
-        
-        # 添加假设形成步骤
-        reasoning_chain.add_step("假设形成", "基于症状和病史形成初步诊断假设")
-        
-        # 添加推理验证步骤  
-        reasoning_chain.add_step("推理验证", "评估每个假设的支持证据和排除标准")
-        
-        # 添加决策制定步骤
-        reasoning_chain.add_step("决策制定", "制定诊断和治疗计划")
+        # 只在第一次对话时添加基础步骤，避免重复
+        if len(reasoning_chain.steps) == 0:
+            # 添加数据采集步骤
+            reasoning_chain.add_step("数据采集", "从患者输入中提取关键临床信息")
+            
+            # 添加假设形成步骤
+            reasoning_chain.add_step("假设形成", "基于症状和病史形成初步诊断假设")
+            
+            # 添加推理验证步骤  
+            reasoning_chain.add_step("推理验证", "评估每个假设的支持证据和排除标准")
+            
+            # 添加决策制定步骤
+            reasoning_chain.add_step("决策制定", "制定诊断和治疗计划")
         
         # 格式化响应，包含思维链
         formatted_response = f"{reasoning_chain.to_markdown()}\n\n{response}"

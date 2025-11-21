@@ -3,6 +3,30 @@
 # Med-Aider2 端口清理脚本
 # 用于清理可能占用的端口进程
 
+# 默认只清理 Med-Aider2 相关进程
+FORCE_CLEAN=false
+
+# 解析命令行参数
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -f|--force)
+            FORCE_CLEAN=true
+            shift
+            ;;
+        -h|--help)
+            echo "用法: $0 [-f|--force]"
+            echo "  -f, --force    强制清理所有占用端口的进程（包括非 Med-Aider2 进程）"
+            echo "  -h, --help     显示此帮助信息"
+            exit 0
+            ;;
+        *)
+            echo "未知参数: $1"
+            echo "使用 -h 查看帮助信息"
+            exit 1
+            ;;
+    esac
+done
+
 echo "=========================================="
 echo "Med-Aider2 端口清理工具"
 echo "=========================================="
@@ -37,7 +61,20 @@ for port in "${PORTS[@]}"; do
             else
                 echo "  - 端口 $port 被其他进程占用 (PID=$pid):"
                 echo "    $process_info"
-                echo "    (非 Med-Aider2 进程，跳过清理)"
+                
+                if [ "$FORCE_CLEAN" = true ]; then
+                    echo "    (强制清理非 Med-Aider2 进程)"
+                    kill $pid 2>/dev/null
+                    sleep 1
+                    
+                    # 如果进程仍在运行，强制停止
+                    if ps -p $pid &>/dev/null; then
+                        echo "    (强制停止进程 PID=$pid)"
+                        kill -9 $pid 2>/dev/null
+                    fi
+                else
+                    echo "    (非 Med-Aider2 进程，跳过清理)"
+                fi
             fi
         done
         

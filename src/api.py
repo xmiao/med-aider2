@@ -155,6 +155,50 @@ async def chat_with_agent(request: ChatRequest):
         )
 
 
+@app.post("/chat/async", response_model=ChatResponse)
+async def async_chat_with_agent(request: ChatRequest):
+    """
+    异步与临床思维智能体对话
+    
+    使用异步处理提高响应速度，适合高并发场景。
+    
+    Args:
+        request: 包含消息内容和会话ID的请求
+        
+    Returns:
+        智能体的临床分析响应
+    """
+    logger.info(f"处理异步聊天请求 - 会话: {request.session_id}")
+    
+    try:
+        result = await agent_instance.async_chat(
+            message=request.message,
+            session_id=request.session_id
+        )
+        
+        if result["success"]:
+            logger.info(f"异步聊天请求处理成功 - 会话: {request.session_id}")
+            return ChatResponse(
+                success=True,
+                response=result["response"],
+                session_id=result["session_id"],
+                timestamp=result["timestamp"]
+            )
+        else:
+            logger.error(f"异步智能体处理失败: {result['error']}")
+            raise HTTPException(
+                status_code=500,
+                detail=f"异步智能体处理失败: {result['error']}"
+            )
+            
+    except Exception as e:
+        logger.error(f"异步服务器内部错误: {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"异步服务器内部错误: {str(e)}"
+        )
+
+
 @app.post("/memory/clear", response_model=ClearMemoryResponse)
 async def clear_memory(request: ClearMemoryRequest):
     """

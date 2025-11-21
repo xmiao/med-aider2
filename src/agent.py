@@ -14,6 +14,7 @@ Med-Aider2 临床思维智能体核心模块
 import logging
 import json
 import re
+import asyncio
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 from collections import defaultdict
@@ -21,6 +22,10 @@ from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
 from src.config import config
+from src.optimizations import (
+    cache_result, time_operation, async_executor, 
+    optimize_patient_info_extraction, get_performance_summary
+)
 
 
 # 配置日志
@@ -456,6 +461,40 @@ class ClinicalReasoningAgent:
             logger.error(f"临床推理处理失败: {str(e)}")
             return self._build_error_response(str(e), session_id)
     
+    @time_operation("async_chat")
+    async def async_chat(self, message: str, session_id: str = "default", use_recursive_analysis: bool = True) -> Dict[str, Any]:
+        """
+        异步与智能体进行临床推理对话
+        
+        Args:
+            message: 用户输入的消息内容
+            session_id: 会话标识符
+            use_recursive_analysis: 是否使用递归分析
+            
+        Returns:
+            包含临床推理过程和结果的响应
+        """
+        logger.info(f"异步处理会话 {session_id} 的临床推理: {message[:50]}...")
+        
+        try:
+            # 1. 异步更新患者信息
+            await self._async_update_patient_record(session_id, message)
+            
+            # 2. 获取当前患者信息和思维链
+            patient_info = self.patient_records[session_id].to_dict()
+            reasoning_chain = self.reasoning_chains[session_id]
+            
+            # 3. 判断是否需要递归分析
+            if use_recursive_analysis and await self._async_requires_recursive_analysis(message):
+                return await self._async_handle_recursive_analysis(message, session_id, patient_info, reasoning_chain)
+            else:
+                # 使用异步标准临床推理流程
+                return await self._async_handle_standard_clinical_reasoning(message, session_id, patient_info, reasoning_chain)
+            
+        except Exception as e:
+            logger.error(f"异步临床推理处理失败: {str(e)}")
+            return self._build_error_response(str(e), session_id)
+    
     def _requires_recursive_analysis(self, message: str) -> bool:
         """判断是否需要递归分析"""
         # 使用LLM分析是否需要复杂任务分解
@@ -773,6 +812,171 @@ class ClinicalReasoningAgent:
             "session_id": session_id,
             "timestamp": self._get_timestamp()
         }
+    
+    # ==================== 异步优化方法 ====================
+    
+    async def _async_update_patient_record(self, session_id: str, message: str) -> None:
+        """异步更新患者信息记录"""
+        patient_record = self.patient_records[session_id]
+        
+        # 使用优化的患者信息提取
+        extracted_info = optimize_patient_info_extraction(patient_record, message)
+        
+        # 更新患者信息
+        if extracted_info.get("demographics"):
+            self.demographics.update(extracted_info["demographics"])
+        
+        if extracted_info.get("symptoms"):
+            for symptom in extracted_info["symptoms"]:
+                if symptom and symptom not in self.symptoms:
+                    self.symptoms.append(symptom)
+        
+        # 添加时间线记录
+        patient_record.timeline.append({
+            "timestamp": datetime.now().isoformat(),
+            "event": "患者描述",
+            "content": message
+        })
+    
+    async def _async_requires_recursive_analysis(self, message: str) -> bool:
+        """异步判断是否需要递归分析"""
+        # 使用简化的判断逻辑，避免额外的LLM调用
+        complexity_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
+        if any(keyword in message for keyword in complexity_keywords):
+            return True
+        
+        # 如果消息长度超过阈值，考虑使用递归分析
+        if len(message) > 200:
+            return True
+        
+        return False
+    
+    async def _async_handle_recursive_analysis(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
+        """异步处理递归分析任务"""
+        logger.info(f"异步启动递归分析: {message[:50]}...")
+        
+        # 1. 分析和规划
+        analysis_result = self.recursive_agent.analyze_and_plan(message)
+        
+        # 2. 异步执行递归计划
+        execution_result = await self._async_execute_recursive_plan(session_id)
+        
+        # 3. 整合结果
+        final_response = self._integrate_recursive_results(analysis_result, execution_result, session_id)
+        
+        # 4. 更新记忆
+        self._update_clinical_memory(session_id, message, final_response)
+        
+        return {
+            "success": True,
+            "response": final_response,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": len(self.conversation_memory[session_id]),
+            "reasoning_framework": "递归SOAP-EB",
+            "patient_info": patient_info,
+            "recursive_analysis": True,
+            "analysis_result": analysis_result,
+            "execution_result": execution_result
+        }
+    
+    async def _async_handle_standard_clinical_reasoning(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
+        """异步处理标准临床推理"""
+        # 构建增强的临床推理消息
+        messages = self._build_clinical_reasoning_messages(message, session_id, patient_info)
+        
+        # 异步调用语言模型获取临床推理响应
+        response = await async_executor.invoke_async(self.llm, messages)
+        
+        # 解析响应并更新思维链
+        structured_response = self._parse_and_update_reasoning(session_id, response.content)
+        
+        # 更新会话记忆
+        self._update_clinical_memory(session_id, message, structured_response["formatted_response"])
+        
+        # 返回增强的临床推理响应
+        return self._build_enhanced_response(
+            structured_response, session_id, patient_info, reasoning_chain
+        )
+    
+    async def _async_execute_recursive_plan(self, session_id: str) -> Dict[str, Any]:
+        """异步执行递归计划"""
+        if not self.recursive_agent.task_queue:
+            return {"success": True, "message": "没有待执行任务", "completed_tasks": self.recursive_agent.completed_tasks}
+        
+        execution_results = []
+        
+        # 异步执行任务队列
+        tasks = []
+        for task in self.recursive_agent.task_queue:
+            if task.get("requires_tool", False):
+                # 异步工具调用任务
+                tasks.append(self._async_call_tool(task, session_id))
+            else:
+                # 异步基础智能体处理任务
+                tasks.append(self.async_chat(task["description"], session_id, use_recursive_analysis=False))
+        
+        # 并发执行所有任务
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        
+        # 处理结果
+        for i, result in enumerate(results):
+            task = self.recursive_agent.task_queue[i]
+            if isinstance(result, Exception):
+                execution_results.append({
+                    "task_id": task["id"],
+                    "description": task["description"],
+                    "error": str(result),
+                    "tool_used": task.get("requires_tool", False)
+                })
+            else:
+                execution_results.append({
+                    "task_id": task["id"],
+                    "description": task["description"],
+                    "result": result,
+                    "tool_used": task.get("requires_tool", False)
+                })
+                self.recursive_agent.completed_tasks.append(task)
+        
+        # 清空任务队列
+        self.recursive_agent.task_queue.clear()
+        
+        return {
+            "success": True,
+            "execution_results": execution_results,
+            "completed_tasks": len(self.recursive_agent.completed_tasks),
+            "analysis": self.recursive_agent.current_analysis
+        }
+    
+    async def _async_call_tool(self, task: Dict, session_id: str) -> Dict[str, Any]:
+        """异步调用MCP工具"""
+        tool_type = task.get("tool_type", "")
+        description = task.get("description", "")
+        
+        # 模拟异步工具调用
+        await asyncio.sleep(0.1)  # 模拟网络延迟
+        
+        if tool_type == "search":
+            return {
+                "tool": "internet_search",
+                "query": description,
+                "result": f"异步搜索结果: 关于'{description}'的临床证据",
+                "evidence_level": "模拟证据等级B"
+            }
+        elif tool_type == "info":
+            return {
+                "tool": "medical_info",
+                "query": description,
+                "result": "异步医学信息查询结果",
+                "source": "模拟医学数据库"
+            }
+        else:
+            return {
+                "tool": "generic",
+                "query": description,
+                "result": "异步通用工具调用结果",
+                "note": "需要实际MCP工具集成"
+            }
     
     def _get_timestamp(self) -> str:
         """获取当前时间戳"""

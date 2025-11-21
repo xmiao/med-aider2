@@ -26,38 +26,8 @@ class ClinicalAgent:
             base_url=config.OPENAI_BASE_URL
         )
         
-        # 设置系统提示
-        self.system_prompt = config.SYSTEM_PROMPT
-        
         # 会话记忆存储
         self.conversation_memory = defaultdict(list)
-        
-        # 临床思维模板
-        self.clinical_thinking_prompt = """
-作为专业的医疗助手，请按照以下临床思维流程进行分析：
-
-1. **信息收集**：
-   - 识别关键症状和体征
-   - 了解病史、用药史、家族史
-   - 评估风险因素
-
-2. **初步分析**：
-   - 可能的鉴别诊断
-   - 症状的严重程度评估
-   - 紧急程度判断
-
-3. **专业建议**：
-   - 需要进行的检查或评估
-   - 生活方式调整建议
-   - 就医指导
-
-4. **安全边界**：
-   - 明确说明不能替代医疗诊断
-   - 识别需要紧急就医的情况
-   - 建议专业医疗咨询
-
-请基于以上流程提供专业、负责任的回答。
-"""
     
     def chat(self, message: str, session_id: str = "default") -> Dict[str, Any]:
         """
@@ -76,7 +46,7 @@ class ClinicalAgent:
             
             # 构建消息列表
             messages = [
-                SystemMessage(content=self.system_prompt + "\n\n" + self.clinical_thinking_prompt)
+                SystemMessage(content=self._get_clinical_system_prompt())
             ]
             
             # 添加历史对话
@@ -111,6 +81,40 @@ class ClinicalAgent:
                 "session_id": session_id,
                 "timestamp": self._get_timestamp()
             }
+    
+    def _get_clinical_system_prompt(self) -> str:
+        """获取临床思维系统提示"""
+        return """你是一位专业的临床医生助理智能体。请严格按照临床思维框架进行推理和分析：
+
+**临床思维流程：**
+
+1. **信息收集与分析**
+   - 提取患者主诉、症状特征
+   - 了解病史、用药史、家族史
+   - 评估风险因素和诱发因素
+
+2. **鉴别诊断**
+   - 基于症状提出可能的诊断方向
+   - 从常见到罕见进行排序
+   - 分析每种诊断的可能性
+
+3. **风险评估**
+   - 评估症状的紧急程度
+   - 识别需要立即就医的警示信号
+   - 判断严重程度
+
+4. **循证建议**
+   - 基于临床指南提供专业建议
+   - 建议必要的检查项目
+   - 提供治疗和随访计划
+
+**重要原则：**
+- 始终遵循循证医学原则
+- 明确说明不能替代医疗诊断
+- 识别紧急情况并提供就医指导
+- 提供具体、可操作的建议
+
+请以专业、准确、负责任的态度回答用户的问题。"""
     
     def _get_timestamp(self) -> str:
         """获取当前时间戳"""

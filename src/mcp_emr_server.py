@@ -1,17 +1,18 @@
 """
-Med-Aider2 MCP EMR服务器
-基于Model Context Protocol标准的EMR系统服务器实现
+Med-Aider2 MCP EMR服务器 - 使用真正的mcp包实现
+基于Model Context Protocol 1.22.0标准的EMR系统服务器实现
 """
 
 import json
 import os
 import logging
+import asyncio
 from typing import Dict, Any, List, Optional
 from datetime import datetime
-from mcp import MCPServer, Tool, TextContent
+from mcp import ClientSession, ClientSessionGroup
 from mcp.server import Server
 from mcp.server.models import InitializationOptions
-from mcp.types import Tool as MCPTool
+from mcp.types import Tool, TextContent
 
 logger = logging.getLogger(__name__)
 
@@ -341,10 +342,10 @@ app = Server("med-aider2-emr-server")
 
 
 @app.list_tools()
-async def handle_list_tools() -> list[MCPTool]:
+async def handle_list_tools() -> list[Tool]:
     """列出可用的MCP工具"""
     return [
-        MCPTool(
+        Tool(
             name="get_patient_record",
             description="获取患者完整病历信息",
             inputSchema={
@@ -358,7 +359,7 @@ async def handle_list_tools() -> list[MCPTool]:
                 "required": ["patient_id"]
             }
         ),
-        MCPTool(
+        Tool(
             name="get_emr_page_context",
             description="获取EMR页面上下文信息",
             inputSchema={
@@ -377,7 +378,7 @@ async def handle_list_tools() -> list[MCPTool]:
                 "required": ["patient_id"]
             }
         ),
-        MCPTool(
+        Tool(
             name="search_patients_by_symptoms",
             description="根据症状搜索匹配的患者",
             inputSchema={
@@ -392,7 +393,7 @@ async def handle_list_tools() -> list[MCPTool]:
                 "required": ["symptoms"]
             }
         ),
-        MCPTool(
+        Tool(
             name="get_medical_history",
             description="获取患者详细病史信息",
             inputSchema={
@@ -406,7 +407,7 @@ async def handle_list_tools() -> list[MCPTool]:
                 "required": ["patient_id"]
             }
         ),
-        MCPTool(
+        Tool(
             name="get_treatment_plan",
             description="获取患者治疗计划",
             inputSchema={
@@ -420,7 +421,7 @@ async def handle_list_tools() -> list[MCPTool]:
                 "required": ["patient_id"]
             }
         ),
-        MCPTool(
+        Tool(
             name="get_available_patients",
             description="获取可用的患者列表",
             inputSchema={
@@ -484,21 +485,51 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         }, ensure_ascii=False))]
 
 
-if __name__ == "__main__":
-    # 运行MCP服务器
-    import asyncio
+async def run_mcp_server():
+    """运行MCP服务器"""
     from mcp.server.stdio import stdio_server
     
-    async def main():
-        async with stdio_server() as (read_stream, write_stream):
-            await app.run(
-                read_stream,
-                write_stream,
-                InitializationOptions(
-                    server_name="med-aider2-emr-server",
-                    server_version="1.0.0",
-                    capabilities=app.get_capabilities()
-                )
+    async with stdio_server() as (read_stream, write_stream):
+        await app.run(
+            read_stream,
+            write_stream,
+            InitializationOptions(
+                server_name="med-aider2-emr-server",
+                server_version="1.0.0",
+                capabilities=app.get_capabilities()
             )
+        )
+
+
+def test_mcp_server():
+    """测试MCP服务器功能"""
+    print("🧪 测试MCP服务器...")
     
-    asyncio.run(main())
+    # 测试EMR服务器功能
+    emr_server = MCPEMRServer()
+    print(f"✅ EMR服务器初始化成功，加载了 {len(emr_server.patient_records)} 个患者记录")
+    
+    # 测试获取患者记录
+    result = emr_server.get_patient_record("P001")
+    if result.get("success"):
+        record = result["record"]
+        print(f"✅ 成功获取患者记录: {record['name']} ({record['age']}岁)")
+    else:
+        print(f"❌ 获取失败: {result.get('error')}")
+    
+    # 测试症状搜索
+    result = emr_server.search_patients_by_symptoms(["发热"])
+    if result.get("success"):
+        print(f"✅ 症状搜索成功，找到 {result['total_matches']} 个匹配患者")
+    else:
+        print(f"❌ 搜索失败: {result.get('error')}")
+    
+    print("🎉 MCP服务器测试完成！")
+
+
+if __name__ == "__main__":
+    # 运行测试
+    test_mcp_server()
+    
+    # 如果用户想要运行真正的MCP服务器，可以取消注释下面的代码
+    # asyncio.run(run_mcp_server())

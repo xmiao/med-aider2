@@ -522,14 +522,18 @@ class ClinicalReasoningAgent:
         logger.info(f"处理会话 {session_id} 的临床推理: {message[:50]}...")
         
         try:
-            # 1. 更新患者信息
+            # 1. 如果是第一次对话，自动导入EMR环境信息
+            if len(self.conversation_memory[session_id]) == 0:
+                message = self._enhance_message_with_emr_context(message, session_id)
+            
+            # 2. 更新患者信息
             self._update_patient_record(session_id, message)
             
-            # 2. 获取当前患者信息和思维链
+            # 3. 获取当前患者信息和思维链
             patient_info = self.patient_records[session_id].to_dict()
             reasoning_chain = self.reasoning_chains[session_id]
             
-            # 3. 判断是否需要递归分析
+            # 4. 判断是否需要递归分析
             if use_recursive_analysis and self._requires_recursive_analysis(message):
                 return self._handle_recursive_analysis(message, session_id, patient_info, reasoning_chain)
             else:
@@ -1056,6 +1060,81 @@ class ClinicalReasoningAgent:
                 "result": "异步通用工具调用结果",
                 "note": "需要实际MCP工具集成"
             }
+    
+    def _enhance_message_with_emr_context(self, message: str, session_id: str) -> str:
+        """
+        在第一次对话时自动导入EMR环境信息
+        
+        Args:
+            message: 原始用户消息
+            session_id: 会话标识符
+            
+        Returns:
+            增强后的消息，包含EMR环境信息
+        """
+        logger.info(f"为会话 {session_id} 自动导入EMR环境信息...")
+        
+        try:
+            # 1. 获取可用患者列表
+            available_patients = get_available_patients()
+            if not available_patients:
+                logger.warning("没有可用的患者记录")
+                return message
+            
+            # 2. 获取第一个患者的完整信息作为默认上下文
+            default_patient_id = available_patients[0]
+            
+            # 3. 获取患者记录
+            patient_result = call_mcp_tool("get_patient_record", patient_id=default_patient_id)
+            if not patient_result.get("success"):
+                logger.warning(f"获取患者记录失败: {patient_result.get('error')}")
+                return message
+            
+            patient_record = patient_result["record"]
+            
+            # 4. 获取EMR页面上下文
+            emr_context_result = call_mcp_tool("get_emr_page_context", patient_id=default_patient_id, page_type="overview")
+            emr_context = emr_context_result.get("context", {}) if emr_context_result.get("success") else {}
+            
+            # 5. 构建增强的消息
+            enhanced_message = f"""
+## 📋 当前EMR系统状态：
+
+### 👤 当前患者信息：
+- **患者ID**: {default_patient_id}
+- **姓名**: {patient_record.get('name', '未知')}
+- **年龄**: {patient_record.get('age', '未知')}
+- **性别**: {patient_record.get('gender', '未知')}
+- **主诉**: {patient_record.get('current_visit', {}).get('chief_complaint', '未知')}
+- **初步诊断**: {patient_record.get('assessment', {}).get('primary_diagnosis', '未知')}
+
+### 📄 当前EMR页面：
+- **页面类型**: {emr_context.get('current_page', '患者概览')}
+- **活跃警报**: {', '.join(emr_context.get('active_alerts', [])) if emr_context.get('active_alerts') else '无'}
+
+### 🔍 患者关键信息：
+- **生命体征**: {patient_record.get('current_visit', {}).get('vital_signs', {})}
+- **实验室结果**: {patient_record.get('current_visit', {}).get('lab_results', {})}
+- **当前症状**: {', '.join(patient_record.get('current_visit', {}).get('symptoms', [])) if patient_record.get('current_visit', {}).get('symptoms') else '无'}
+
+### 📊 系统状态：
+- **可用患者总数**: {len(available_patients)}
+- **当前会话**: {session_id}
+- **数据来源**: 本地EMR数据库
+
+---
+
+**用户问题**: {message}
+
+请基于以上EMR系统状态和患者信息，进行临床推理分析。
+"""
+            
+            logger.info(f"成功导入EMR环境信息，患者: {patient_record.get('name')} (ID: {default_patient_id})")
+            return enhanced_message
+            
+        except Exception as e:
+            logger.error(f"导入EMR环境信息失败: {str(e)}")
+            return message
     
     def _get_timestamp(self) -> str:
         """获取当前时间戳"""

@@ -156,3 +156,22 @@ class PatientRecord:
         temp_match = re.search(r'体温\s*([\d.]+)', text)
         if temp_match:
             self.vital_signs["temperature"] = temp_match.group(1)
+    
+    def get_summary(self) -> str:
+        """获取患者信息摘要"""
+        summary_parts = []
+        
+        if self.demographics.get("age"):
+            summary_parts.append(f"年龄: {self.demographics['age']}岁")
+        
+        if self.demographics.get("gender"):
+            gender = "男性" if self.demographics['gender'] == "male" else "女性"
+            summary_parts.append(f"性别: {gender}")
+        
+        if self.symptoms:
+            summary_parts.append(f"症状: {', '.join(self.symptoms)}")
+        
+        if self.medical_history.get("conditions"):
+            summary_parts.append(f"病史: {', '.join(self.medical_history['conditions'])}")
+        
+        return "; ".join(summary_parts) if summary_parts else "患者信息待补充"

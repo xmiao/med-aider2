@@ -1,5 +1,5 @@
 """
-配置管理模块
+应用配置管理模块
 """
 import os
 from typing import Optional
@@ -9,8 +9,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-class Config:
-    """配置类"""
+class Settings:
+    """应用配置类"""
     
     # API配置
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
@@ -22,6 +22,9 @@ class Config:
     # 服务器配置
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8000"))
+    
+    # 数据配置
+    DATA_DIR: str = os.getenv("DATA_DIR", "data/patient_records")
     
     # 智能体配置
     SYSTEM_PROMPT: str = """你是一个专业的医疗助手智能体，具备临床思维和推理能力。你的职责是：
@@ -65,4 +68,4 @@ class Config:
 
 
 # 全局配置实例
-config = Config()
+settings = Settings()

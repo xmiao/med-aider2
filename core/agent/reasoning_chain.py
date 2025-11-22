@@ -84,3 +84,7 @@ class ReasoningChain:
         self.hypotheses.clear()
         self.evidence.clear()
         self.conclusions.clear()
+    
+    def get_chain(self) -> List[Dict]:
+        """获取完整的思维链"""
+        return self.steps

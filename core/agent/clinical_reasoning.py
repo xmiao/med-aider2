@@ -21,19 +21,17 @@ from typing import Dict, Any, List, Optional, AsyncGenerator
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.config import config
-from src.optimizations import (
-    cache_result, time_operation, async_executor, 
-    optimize_patient_info_extraction, get_performance_summary
-)
+from config.settings import settings
+from core.optimizations.caching import cache_result, time_operation
+from core.optimizations.async_utils import async_executor
 
 from .patient_record import PatientRecord
 from .reasoning_chain import ReasoningChain
 from .recursive_analysis import RecursiveAnalysisAgent
 from .instruction_handler import InstructionHandler
 from .conversation_manager import ConversationManager
-from .emr_integration import EMRIntegration
-from .helpers import *
+from core.emr.integration import EMRIntegration
+from utils.helpers import *
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +57,7 @@ class ClinicalReasoningAgent:
         logger.info("初始化临床推理智能体...")
         
         # 验证配置
-        config.validate_config()
+        settings.validate_config()
         
         # 初始化语言模型
         self.llm = self._initialize_llm()
@@ -75,11 +73,11 @@ class ClinicalReasoningAgent:
     def _initialize_llm(self) -> ChatOpenAI:
         """初始化语言模型"""
         return ChatOpenAI(
-            model=config.AGENT_MODEL,
-            temperature=config.AGENT_TEMPERATURE,
-            max_tokens=config.MAX_TOKENS,
-            openai_api_key=config.OPENAI_API_KEY,
-            base_url=config.OPENAI_BASE_URL
+            model=settings.AGENT_MODEL,
+            temperature=settings.AGENT_TEMPERATURE,
+            max_tokens=settings.MAX_TOKENS,
+            openai_api_key=settings.OPENAI_API_KEY,
+            base_url=settings.OPENAI_BASE_URL
         )
     
     def chat(self, message: str, session_id: str = "default", use_recursive_analysis: bool = True) -> Dict[str, Any]:
@@ -471,12 +469,12 @@ class ClinicalReasoningAgent:
             # 使用httpx直接调用API实现真正的流式输出
             headers = {
                 "Content-Type": "application/json",
-                "Authorization": f"Bearer {config.OPENAI_API_KEY}"
+                "Authorization": f"Bearer {settings.OPENAI_API_KEY}"
             }
             
             # 构建请求体
             request_body = {
-                "model": config.AGENT_MODEL,
+                "model": settings.AGENT_MODEL,
                 "messages": [
                     {
                         "role": "system" if isinstance(msg, SystemMessage) else 
@@ -486,8 +484,8 @@ class ClinicalReasoningAgent:
                     }
                     for msg in messages
                 ],
-                "temperature": config.AGENT_TEMPERATURE,
-                "max_tokens": config.MAX_TOKENS,
+                "temperature": settings.AGENT_TEMPERATURE,
+                "max_tokens": settings.MAX_TOKENS,
                 "stream": True
             }
             
@@ -495,7 +493,7 @@ class ClinicalReasoningAgent:
             async with httpx.AsyncClient(timeout=120.0) as client:
                 async with client.stream(
                     "POST",
-                    f"{config.OPENAI_BASE_URL}/chat/completions",
+                    f"{settings.OPENAI_BASE_URL}/chat/completions",
                     headers=headers,
                     json=request_body
                 ) as response:

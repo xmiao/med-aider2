@@ -450,6 +450,102 @@ class EMRService(EMRInterface, EMRIntegrationInterface):
             }
 
 
+    def get_available_tools(self) -> Dict[str, Any]:
+        """
+        获取可用的EMR工具列表
+        
+        Returns:
+            包含工具信息的字典
+        """
+        tools = [
+            {
+                "name": "get_patient_record",
+                "description": "获取患者完整病历信息",
+                "parameters": {
+                    "patient_id": {
+                        "type": "string",
+                        "description": "患者ID (例如: P001, P002)",
+                        "required": True
+                    }
+                }
+            },
+            {
+                "name": "get_emr_page_context",
+                "description": "获取EMR页面上下文信息",
+                "parameters": {
+                    "patient_id": {
+                        "type": "string",
+                        "description": "患者ID",
+                        "required": True
+                    },
+                    "page_type": {
+                        "type": "string",
+                        "description": "页面类型: current, overview, labs, medications",
+                        "default": "current",
+                        "required": False
+                    }
+                }
+            },
+            {
+                "name": "search_patients_by_symptoms",
+                "description": "根据症状搜索匹配的患者",
+                "parameters": {
+                    "symptoms": {
+                        "type": "array",
+                        "description": "症状列表",
+                        "required": True
+                    }
+                }
+            },
+            {
+                "name": "get_medical_history",
+                "description": "获取患者详细病史信息",
+                "parameters": {
+                    "patient_id": {
+                        "type": "string",
+                        "description": "患者ID",
+                        "required": True
+                    }
+                }
+            },
+            {
+                "name": "get_treatment_plan",
+                "description": "获取患者治疗计划",
+                "parameters": {
+                    "patient_id": {
+                        "type": "string",
+                        "description": "患者ID",
+                        "required": True
+                    }
+                }
+            },
+            {
+                "name": "get_available_patients",
+                "description": "获取可用的患者列表",
+                "parameters": {}
+            },
+            {
+                "name": "open_patient_record",
+                "description": "根据患者姓名打开患者病历",
+                "parameters": {
+                    "patient_name": {
+                        "type": "string",
+                        "description": "患者姓名 (例如: 黎明, 曾丽)",
+                        "required": True
+                    }
+                }
+            }
+        ]
+        
+        return {
+            "success": True,
+            "tools": tools,
+            "total_tools": len(tools),
+            "service_name": "Med-Aider2 EMR Service",
+            "version": "2.0.0"
+        }
+
+
 # 全局EMR服务实例
 _emr_service_instance = None
 
@@ -462,3 +558,7 @@ def get_emr_service(base_url: str = None) -> EMRService:
         _emr_service_instance = EMRService(base_url=base_url)
     
     return _emr_service_instance
+
+
+# 全局EMR服务实例
+emr_service = get_emr_service()

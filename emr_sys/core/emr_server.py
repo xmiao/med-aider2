@@ -18,10 +18,29 @@ logger = logging.getLogger(__name__)
 
 
 class MCPEMRServer:
-    """MCP EMR服务器类"""
+    """
+    MCP EMR服务器类
+    
+    提供基于Model Context Protocol标准的EMR系统服务器实现，
+    支持患者病历查询、EMR页面上下文获取、症状搜索等功能。
+    
+    工具注解:
+    - get_patient_record: 获取患者完整病历信息
+    - get_emr_page_context: 获取EMR页面上下文信息
+    - search_patients_by_symptoms: 根据症状搜索患者
+    - get_medical_history: 获取患者详细病史
+    - get_treatment_plan: 获取患者治疗计划
+    - get_available_patients: 获取可用的患者列表
+    - open_patient_record: 根据患者姓名打开患者病历
+    """
     
     def __init__(self, data_dir: str = "emr_sys/data/patient_records"):
-        """初始化MCP EMR服务器"""
+        """
+        初始化MCP EMR服务器
+        
+        Args:
+            data_dir: 患者记录数据目录路径
+        """
         self.data_dir = data_dir
         self.patient_records = {}
         self._load_patient_records()
@@ -503,55 +522,113 @@ emr_server = MCPEMRServer()
 
 @app.call_tool()
 async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
-    """处理MCP工具调用"""
+    """
+    处理MCP工具调用
+    
+    根据参考文档的最佳实践，这个函数：
+    1. 接收工具名称和参数
+    2. 调用对应的EMR服务器方法
+    3. 返回标准化的TextContent响应
+    4. 包含完整的错误处理
+    """
     try:
+        logger.info(f"🛠️ 调用MCP工具: {name}, 参数: {arguments}")
+        
+        # 验证参数完整性
+        if not name:
+            return [TextContent(type="text", text=json.dumps({
+                "success": False,
+                "error": "工具名称不能为空"
+            }, ensure_ascii=False))]
+        
+        # 根据工具名称路由到对应的处理方法
         if name == "get_patient_record":
             patient_id = arguments.get("patient_id")
+            if not patient_id:
+                return [TextContent(type="text", text=json.dumps({
+                    "success": False,
+                    "error": "缺少必要参数: patient_id"
+                }, ensure_ascii=False))]
             result = emr_server.get_patient_record(patient_id)
             return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
         
         elif name == "get_emr_page_context":
             patient_id = arguments.get("patient_id")
+            if not patient_id:
+                return [TextContent(type="text", text=json.dumps({
+                    "success": False,
+                    "error": "缺少必要参数: patient_id"
+                }, ensure_ascii=False))]
             page_type = arguments.get("page_type", "current")
             result = emr_server.get_emr_page_context(patient_id, page_type)
             return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
         
         elif name == "search_patients_by_symptoms":
             symptoms = arguments.get("symptoms", [])
+            if not symptoms:
+                return [TextContent(type="text", text=json.dumps({
+                    "success": False,
+                    "error": "缺少必要参数: symptoms"
+                }, ensure_ascii=False))]
             result = emr_server.search_patients_by_symptoms(symptoms)
             return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
         
         elif name == "get_medical_history":
             patient_id = arguments.get("patient_id")
+            if not patient_id:
+                return [TextContent(type="text", text=json.dumps({
+                    "success": False,
+                    "error": "缺少必要参数: patient_id"
+                }, ensure_ascii=False))]
             result = emr_server.get_medical_history(patient_id)
             return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
         
         elif name == "get_treatment_plan":
             patient_id = arguments.get("patient_id")
+            if not patient_id:
+                return [TextContent(type="text", text=json.dumps({
+                    "success": False,
+                    "error": "缺少必要参数: patient_id"
+                }, ensure_ascii=False))]
             result = emr_server.get_treatment_plan(patient_id)
             return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
         
         elif name == "get_available_patients":
             patients = emr_server.get_available_patients()
-            result = {"success": True, "available_patients": patients}
+            result = {
+                "success": True, 
+                "available_patients": patients,
+                "total_patients": len(patients),
+                "timestamp": datetime.now().isoformat()
+            }
             return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
         
         elif name == "open_patient_record":
             patient_name = arguments.get("patient_name")
+            if not patient_name:
+                return [TextContent(type="text", text=json.dumps({
+                    "success": False,
+                    "error": "缺少必要参数: patient_name"
+                }, ensure_ascii=False))]
             result = emr_server.open_patient_record(patient_name)
             return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
         
         else:
+            logger.warning(f"未知工具调用: {name}")
             return [TextContent(type="text", text=json.dumps({
                 "success": False,
-                "error": f"未知工具: {name}"
+                "error": f"未知工具: {name}",
+                "available_tools": [tool.name for tool in await handle_list_tools()]
             }, ensure_ascii=False))]
             
     except Exception as e:
-        logger.error(f"MCP工具调用失败 {name}: {str(e)}")
+        logger.error(f"MCP工具调用失败 {name}: {str(e)}", exc_info=True)
         return [TextContent(type="text", text=json.dumps({
             "success": False,
-            "error": f"工具调用异常: {str(e)}"
+            "error": f"工具调用异常: {str(e)}",
+            "tool_name": name,
+            "arguments": arguments,
+            "timestamp": datetime.now().isoformat()
         }, ensure_ascii=False))]
 
 

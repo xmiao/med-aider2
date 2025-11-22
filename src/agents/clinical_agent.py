@@ -271,8 +271,18 @@ class InstructionHandler:
             "查看推理链": "get_reasoning_chain"
         }
         self.emr_service = get_emr_service()
+        self.mcp_client = None
 
-    #     分析用户命令，使用 mcp 的机制，调用工具
+    async def _get_mcp_client(self):
+        """获取MCP客户端"""
+        if self.mcp_client is None:
+            try:
+                from src.services.mcp.emr_mcp_client import get_mcp_client
+                self.mcp_client = await get_mcp_client()
+            except Exception as e:
+                logger.error(f"初始化MCP客户端失败: {str(e)}")
+                return None
+        return self.mcp_client
     
     def detect_and_execute_instruction(self, message: str, session_id: str) -> Optional[Dict[str, Any]]:
         """检测并执行指令 - 使用MCP方式"""
@@ -286,8 +296,75 @@ class InstructionHandler:
                     "instruction": cmd_action,
                     "session_id": session_id
                 }
-        
+
         return None
+    
+    async def execute_mcp_instruction(self, instruction_data: Dict[str, Any]) -> Dict[str, Any]:
+        """执行MCP指令"""
+        instruction = instruction_data.get("instruction")
+        
+        if instruction == "open_patient_record":
+            patient_name = instruction_data.get("patient_name")
+            if not patient_name:
+                return {
+                    "success": False,
+                    "error": "未指定患者姓名"
+                }
+            
+            try:
+                # 直接使用EMR服务器，避免MCP连接问题
+                from emr_sys.core.emr_server import MCPEMRServer
+                emr_server = MCPEMRServer()
+                
+                result = emr_server.open_patient_record(patient_name)
+                
+                if result.get("success"):
+                    patient_record = result.get("patient_record", {})
+                    record_data = patient_record.get("record", {})
+                    
+                    response = f"""
+## 📋 患者病历信息
+
+### 👤 基本信息
+- **姓名**: {record_data.get('name', '未知')}
+- **年龄**: {record_data.get('age', '未知')}
+- **性别**: {record_data.get('gender', '未知')}
+
+### 🩺 当前就诊信息
+- **主诉**: {record_data.get('current_visit', {}).get('chief_complaint', '未知')}
+- **症状**: {', '.join(record_data.get('current_visit', {}).get('symptoms', [])) if record_data.get('current_visit', {}).get('symptoms') else '无'}
+- **生命体征**: {record_data.get('current_visit', {}).get('vital_signs', {})}
+
+### 📊 诊断与治疗
+- **初步诊断**: {record_data.get('assessment', {}).get('primary_diagnosis', '未知')}
+- **治疗计划**: {record_data.get('treatment_plan', {}).get('medications', [])}
+
+### 📝 病史摘要
+{record_data.get('medical_history', {}).get('summary', '无显著病史')}
+"""
+                    return {
+                        "success": True,
+                        "response": response,
+                        "patient_record": record_data
+                    }
+                else:
+                    return {
+                        "success": False,
+                        "error": result.get("error", "打开患者病历失败"),
+                        "available_patients": result.get("available_patients", [])
+                    }
+                    
+            except Exception as e:
+                logger.error(f"执行指令失败: {str(e)}")
+                return {
+                    "success": False,
+                    "error": f"执行指令失败: {str(e)}"
+                }
+        
+        return {
+            "success": False,
+            "error": f"未知指令: {instruction}"
+        }
 
 
 class ClinicalAgent:

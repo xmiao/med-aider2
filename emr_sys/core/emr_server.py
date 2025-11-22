@@ -335,6 +335,57 @@ class MCPEMRServer:
             return "中等风险"
         else:
             return "低风险"
+    
+    def open_patient_record(self, patient_name: str) -> Dict[str, Any]:
+        """
+        根据患者姓名打开患者病历
+        
+        Args:
+            patient_name: 患者姓名
+            
+        Returns:
+            患者病历数据
+        """
+        # 在患者记录中查找匹配的患者
+        matched_patients = []
+        for patient_id, record in self.patient_records.items():
+            if patient_name in record.get('name', ''):
+                matched_patients.append({
+                    "patient_id": patient_id,
+                    "name": record.get('name'),
+                    "age": record.get('age'),
+                    "gender": record.get('gender'),
+                    "chief_complaint": record.get('current_visit', {}).get('chief_complaint'),
+                    "primary_diagnosis": record.get('assessment', {}).get('primary_diagnosis')
+                })
+        
+        if matched_patients:
+            # 返回第一个匹配的患者记录
+            patient_id = matched_patients[0]["patient_id"]
+            patient_record = self.get_patient_record(patient_id)
+            
+            return {
+                "success": True,
+                "patient_name": patient_name,
+                "matched_patients": matched_patients,
+                "patient_record": patient_record,
+                "timestamp": datetime.now().isoformat(),
+                "message": f"成功打开患者 {patient_name} 的病历"
+            }
+        else:
+            return {
+                "success": False,
+                "error": f"未找到患者: {patient_name}",
+                "available_patients": [
+                    {
+                        "patient_id": pid,
+                        "name": record.get('name'),
+                        "age": record.get('age'),
+                        "gender": record.get('gender')
+                    }
+                    for pid, record in self.patient_records.items()
+                ]
+            }
 
 
 # 创建MCP服务器实例
@@ -428,6 +479,20 @@ async def handle_list_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {}
             }
+        ),
+        Tool(
+            name="open_patient_record",
+            description="根据患者姓名打开患者病历",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "patient_name": {
+                        "type": "string",
+                        "description": "患者姓名 (例如: 黎明, 曾丽)"
+                    }
+                },
+                "required": ["patient_name"]
+            }
         )
     ]
 
@@ -471,6 +536,11 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
             result = {"success": True, "available_patients": patients}
             return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
         
+        elif name == "open_patient_record":
+            patient_name = arguments.get("patient_name")
+            result = emr_server.open_patient_record(patient_name)
+            return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
+        
         else:
             return [TextContent(type="text", text=json.dumps({
                 "success": False,
@@ -488,6 +558,14 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
 async def run_mcp_server():
     """运行MCP服务器"""
     from mcp.server.stdio import stdio_server
+    from mcp.types import ServerCapabilities, ToolsCapability
+    
+    # 创建服务器能力配置
+    capabilities = ServerCapabilities(
+        tools=ToolsCapability(listChanged=False),
+        resources=None,
+        prompts=None
+    )
     
     async with stdio_server() as (read_stream, write_stream):
         await app.run(
@@ -496,7 +574,7 @@ async def run_mcp_server():
             InitializationOptions(
                 server_name="med-aider2-emr-server",
                 server_version="1.0.0",
-                capabilities=app.get_capabilities()
+                capabilities=capabilities
             )
         )
 

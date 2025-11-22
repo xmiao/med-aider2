@@ -7,8 +7,8 @@ __version__ = "1.0.0"
 __author__ = "Med-Aider2 Team"
 
 # 只导入实际存在的模块
-from .core.emr_tools import MCPEMRTools
+from .core.emr_tools import EMRTools
 
 __all__ = [
-    "MCPEMRTools"
+    "EMRTools"
 ]

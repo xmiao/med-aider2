@@ -1,5 +1,6 @@
 """
 MCP工具模块 - 支持EMR系统数据访问
+使用工具注册表模式进行优化管理
 
 提供模拟的EMR系统API调用，包括：
 - 患者病历查询
@@ -18,7 +19,8 @@ MCP工具模块 - 支持EMR系统数据访问
 import json
 import os
 import logging
-from typing import Dict, Any, List, Optional
+import asyncio
+from typing import Dict, Any, List, Optional, Callable
 from datetime import datetime
 
 # 导入MCP相关模块
@@ -28,6 +30,22 @@ from mcp.server.stdio import stdio_server
 
 # 配置日志记录器
 logger = logging.getLogger(__name__)
+
+# 工具注册表：集中管理所有工具的定义和实现
+TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {}
+
+def register_tool(name: str, description: str, input_schema: dict):
+    """装饰器工厂：自动注册工具到注册表"""
+    def decorator(func: Callable):
+        # 将工具信息存储到注册表
+        TOOL_REGISTRY[name] = {
+            "name": name,
+            "description": description,
+            "input_schema": input_schema,
+            "handler": func
+        }
+        return func
+    return decorator
 
 # 创建MCP服务器实例
 app = Server("emr_sys")
@@ -56,7 +74,6 @@ class EMRTools:
         self.patient_records: Dict[str, Any] = {}
         self._load_patient_records()
 
-    @app.call_tool()
     def _load_patient_records(self) -> None:
         """
         加载患者病历数据
@@ -91,8 +108,21 @@ class EMRTools:
         except Exception as e:
             logger.error(f"加载患者记录目录失败: {str(e)}")
 
-    @app.call_tool()
-    def get_patient_record(self, patient_id: str) -> Dict[str, Any]:
+    @register_tool(
+        name="get_patient_record",
+        description="获取患者完整病历信息",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者唯一标识符"
+                }
+            },
+            "required": ["patient_id"]
+        }
+    )
+    async def get_patient_record(self, arguments: dict) -> str:
         """
         获取患者完整病历
         
@@ -100,25 +130,20 @@ class EMRTools:
         病史、评估和治疗计划等。
         
         Args:
-            patient_id: 患者唯一标识符，字符串类型
+            arguments: 包含patient_id参数的字典
             
         Returns:
-            Dict[str, Any]: 包含以下字段的字典：
-                - success (bool): 操作是否成功
-                - patient_id (str): 患者ID
-                - record (Dict): 患者完整病历数据
-                - timestamp (str): 查询时间戳
-                - source (str): 数据来源标识
-                - error (str, optional): 错误信息（仅当success为False时）
-                - available_patients (List[str], optional): 可用患者列表（仅当success为False时）
-                
-        Example:
-            >>> result = get_patient_record("P001")
-            >>> print(result["success"])
-            True
+            JSON字符串格式的响应结果
         """
+        patient_id = arguments.get("patient_id")
+        if not patient_id:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_id"
+            }, ensure_ascii=False)
+        
         if patient_id in self.patient_records:
-            return {
+            result = {
                 "success": True,
                 "patient_id": patient_id,
                 "record": self.patient_records[patient_id],
@@ -126,14 +151,35 @@ class EMRTools:
                 "source": "本地EMR数据库"
             }
         else:
-            return {
+            result = {
                 "success": False,
                 "error": f"未找到患者记录: {patient_id}",
                 "available_patients": list(self.patient_records.keys())
             }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @app.call_tool()
-    def get_emr_page_context(self, patient_id: str, page_type: str = "current") -> Dict[str, Any]:
+    @register_tool(
+        name="get_emr_page_context",
+        description="获取EMR页面上下文信息",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者唯一标识符"
+                },
+                "page_type": {
+                    "type": "string",
+                    "description": "页面类型 (current, overview, labs, medications)",
+                    "enum": ["current", "overview", "labs", "medications"],
+                    "default": "current"
+                }
+            },
+            "required": ["patient_id"]
+        }
+    )
+    async def get_emr_page_context(self, arguments: dict) -> str:
         """
         获取EMR页面上下文信息
         
@@ -141,38 +187,27 @@ class EMRTools:
         药物管理等不同页面的数据获取。
         
         Args:
-            patient_id: 患者唯一标识符，字符串类型
-            page_type: 页面类型，可选值：
-                - "current": 当前页面（默认）
-                - "overview": 患者概览页面
-                - "labs": 实验室结果页面
-                - "medications": 药物管理页面
+            arguments: 包含patient_id和page_type参数的字典
             
         Returns:
-            Dict[str, Any]: 包含以下字段的字典：
-                - success (bool): 操作是否成功
-                - patient_id (str): 患者ID
-                - page_type (str): 请求的页面类型
-                - context (Dict): 页面上下文信息
-                - timestamp (str): 查询时间戳
-                - source (str): 数据来源标识
-                - error (str, optional): 错误信息（仅当success为False时）
-                - available_patients (List[str], optional): 可用患者列表（仅当success为False时）
-                
-        Raises:
-            ValueError: 当page_type参数无效时
-            
-        Example:
-            >>> result = get_emr_page_context("P001", "overview")
-            >>> print(result["context"]["current_page"])
-            "患者概览"
+            JSON字符串格式的响应结果
         """
+        patient_id = arguments.get("patient_id")
+        if not patient_id:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_id"
+            }, ensure_ascii=False)
+        
+        page_type = arguments.get("page_type", "current")
+        
         if patient_id not in self.patient_records:
-            return {
+            result = {
                 "success": False,
                 "error": f"未找到患者记录: {patient_id}",
                 "available_patients": list(self.patient_records.keys())
             }
+            return json.dumps(result, ensure_ascii=False, indent=2)
 
         patient_record = self.patient_records[patient_id]
         emr_context = patient_record.get('emr_context', {})
@@ -208,7 +243,7 @@ class EMRTools:
         else:  # current page
             context_info = emr_context
 
-        return {
+        result = {
             "success": True,
             "patient_id": patient_id,
             "page_type": page_type,
@@ -216,9 +251,25 @@ class EMRTools:
             "timestamp": datetime.now().isoformat(),
             "source": "模拟EMR系统"
         }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @app.call_tool()
-    def search_patients_by_symptoms(self, symptoms: List[str]) -> Dict[str, Any]:
+    @register_tool(
+        name="search_patients_by_symptoms",
+        description="根据症状搜索患者",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "symptoms": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "症状列表"
+                }
+            },
+            "required": ["symptoms"]
+        }
+    )
+    async def search_patients_by_symptoms(self, arguments: dict) -> str:
         """
         根据症状搜索患者
         
@@ -226,28 +277,18 @@ class EMRTools:
         支持模糊匹配和多个症状同时搜索。
         
         Args:
-            symptoms: 症状列表，每个症状为字符串类型
+            arguments: 包含symptoms参数的字典
             
         Returns:
-            Dict[str, Any]: 包含以下字段的字典：
-                - success (bool): 操作是否成功
-                - search_symptoms (List[str]): 搜索的症状列表
-                - matched_patients (List[Dict]): 匹配的患者列表，每个患者包含：
-                    - patient_id (str): 患者ID
-                    - name (str): 患者姓名
-                    - age (int): 患者年龄
-                    - gender (str): 患者性别
-                    - chief_complaint (str): 主诉
-                    - matched_symptoms (List[str]): 匹配的症状列表
-                    - primary_diagnosis (str): 主要诊断
-                - total_matches (int): 匹配患者总数
-                - timestamp (str): 搜索时间戳
-                
-        Example:
-            >>> result = search_patients_by_symptoms(["咳嗽", "发热"])
-            >>> print(result["total_matches"])
-            2
+            JSON字符串格式的响应结果
         """
+        symptoms = arguments.get("symptoms", [])
+        if not symptoms:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: symptoms"
+            }, ensure_ascii=False)
+        
         matched_patients = []
 
         for patient_id, record in self.patient_records.items():
@@ -271,16 +312,31 @@ class EMRTools:
                     "primary_diagnosis": record.get('assessment', {}).get('primary_diagnosis')
                 })
 
-        return {
+        result = {
             "success": True,
             "search_symptoms": symptoms,
             "matched_patients": matched_patients,
             "total_matches": len(matched_patients),
             "timestamp": datetime.now().isoformat()
         }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @app.call_tool()
-    def get_medical_history(self, patient_id: str) -> Dict[str, Any]:
+    @register_tool(
+        name="get_medical_history",
+        description="获取患者详细病史",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者唯一标识符"
+                }
+            },
+            "required": ["patient_id"]
+        }
+    )
+    async def get_medical_history(self, arguments: dict) -> str:
         """
         获取患者详细病史
         
@@ -288,43 +344,54 @@ class EMRTools:
         长期用药等医疗历史记录。
         
         Args:
-            patient_id: 患者唯一标识符，字符串类型
+            arguments: 包含patient_id参数的字典
             
         Returns:
-            Dict[str, Any]: 包含以下字段的字典：
-                - success (bool): 操作是否成功
-                - patient_id (str): 患者ID
-                - medical_history (Dict): 详细病史信息
-                - summary (str): 病史摘要
-                - timestamp (str): 查询时间戳
-                - error (str, optional): 错误信息（仅当success为False时）
-                - available_patients (List[str], optional): 可用患者列表（仅当success为False时）
-                
-        Example:
-            >>> result = get_medical_history("P001")
-            >>> print(result["summary"])
-            "慢性疾病: 高血压, 糖尿病; 过敏史: 青霉素"
+            JSON字符串格式的响应结果
         """
+        patient_id = arguments.get("patient_id")
+        if not patient_id:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_id"
+            }, ensure_ascii=False)
+        
         if patient_id not in self.patient_records:
-            return {
+            result = {
                 "success": False,
                 "error": f"未找到患者记录: {patient_id}",
                 "available_patients": list(self.patient_records.keys())
             }
+            return json.dumps(result, ensure_ascii=False, indent=2)
 
         patient_record = self.patient_records[patient_id]
         medical_history = patient_record.get('medical_history', {})
 
-        return {
+        result = {
             "success": True,
             "patient_id": patient_id,
             "medical_history": medical_history,
             "summary": self._summarize_medical_history(medical_history),
             "timestamp": datetime.now().isoformat()
         }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @app.call_tool()
-    def get_treatment_plan(self, patient_id: str) -> Dict[str, Any]:
+    @register_tool(
+        name="get_treatment_plan",
+        description="获取患者治疗计划",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者唯一标识符"
+                }
+            },
+            "required": ["patient_id"]
+        }
+    )
+    async def get_treatment_plan(self, arguments: dict) -> str:
         """
         获取患者治疗计划
         
@@ -332,36 +399,31 @@ class EMRTools:
         治疗程序和治疗依从性风险评估。
         
         Args:
-            patient_id: 患者唯一标识符，字符串类型
+            arguments: 包含patient_id参数的字典
             
         Returns:
-            Dict[str, Any]: 包含以下字段的字典：
-                - success (bool): 操作是否成功
-                - patient_id (str): 患者ID
-                - treatment_plan (Dict): 治疗计划信息
-                - assessment (Dict): 评估信息
-                - compliance_risk (str): 依从性风险评估
-                - timestamp (str): 查询时间戳
-                - error (str, optional): 错误信息（仅当success为False时）
-                - available_patients (List[str], optional): 可用患者列表（仅当success为False时）
-                
-        Example:
-            >>> result = get_treatment_plan("P001")
-            >>> print(result["compliance_risk"])
-            "中等风险"
+            JSON字符串格式的响应结果
         """
+        patient_id = arguments.get("patient_id")
+        if not patient_id:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_id"
+            }, ensure_ascii=False)
+        
         if patient_id not in self.patient_records:
-            return {
+            result = {
                 "success": False,
                 "error": f"未找到患者记录: {patient_id}",
                 "available_patients": list(self.patient_records.keys())
             }
+            return json.dumps(result, ensure_ascii=False, indent=2)
 
         patient_record = self.patient_records[patient_id]
         treatment_plan = patient_record.get('treatment_plan', {})
         assessment = patient_record.get('assessment', {})
 
-        return {
+        result = {
             "success": True,
             "patient_id": patient_id,
             "treatment_plan": treatment_plan,
@@ -369,6 +431,8 @@ class EMRTools:
             "compliance_risk": self._assess_compliance_risk(treatment_plan),
             "timestamp": datetime.now().isoformat()
         }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
 
     def _get_active_alerts(self, patient_record: Dict) -> List[str]:
         """
@@ -382,11 +446,6 @@ class EMRTools:
             
         Returns:
             List[str]: 活跃警报列表，每个警报为描述性字符串
-            
-        Example:
-            >>> alerts = _get_active_alerts(patient_record)
-            >>> print(alerts)
-            ["高血压警报", "心动过速警报"]
         """
         alerts = []
 
@@ -422,11 +481,6 @@ class EMRTools:
             
         Returns:
             List[str]: 待完成检查项目名称列表
-            
-        Example:
-            >>> pending = _get_pending_tests(patient_record)
-            >>> print(pending)
-            ["血常规", "肝功能"]
         """
         pending_tests = []
         lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
@@ -449,11 +503,6 @@ class EMRTools:
             
         Returns:
             Dict[str, Any]: 实验室趋势分析结果，键为检查项目，值为趋势描述
-            
-        Example:
-            >>> trends = _analyze_lab_trends(patient_record)
-            >>> print(trends["wbc"])
-            "升高(可能感染)"
         """
         lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
         trends = {}
@@ -488,65 +537,41 @@ class EMRTools:
             
         Returns:
             str: 病史摘要文本
-            
-        Example:
-            >>> summary = _summarize_medical_history(medical_history)
-            >>> print(summary)
-            "慢性疾病: 高血压, 糖尿病; 过敏史: 青霉素; 手术史: 阑尾切除术"
         """
         summary_parts = []
 
         chronic_conditions = medical_history.get('chronic_conditions', [])
         if chronic_conditions:
             summary_parts.append(f"慢性疾病: {', '.join(chronic_conditions)}")
-
+        
         allergies = medical_history.get('allergies', [])
         if allergies:
             summary_parts.append(f"过敏史: {', '.join(allergies)}")
-
+        
         surgeries = medical_history.get('surgeries', [])
         if surgeries:
             summary_parts.append(f"手术史: {', '.join(surgeries)}")
-
+        
         medications = medical_history.get('medications', [])
         if medications:
             summary_parts.append(f"长期用药: {', '.join(medications[:3])}")  # 只显示前3个
-
+        
         return "; ".join(summary_parts) if summary_parts else "无显著病史"
-
+    
     def _assess_compliance_risk(self, treatment_plan: Dict) -> str:
-        """
-        评估治疗依从性风险
-        
-        根据治疗计划的复杂程度评估患者依从性风险，
-        考虑药物数量和治疗程序的复杂度。
-        
-        Args:
-            treatment_plan: 治疗计划字典
-            
-        Returns:
-            str: 依从性风险评估结果，可能值为：
-                - "低风险": 简单治疗方案
-                - "中等风险": 中等复杂度治疗方案
-                - "高风险(复杂治疗方案)": 复杂治疗方案
-                
-        Example:
-            >>> risk = _assess_compliance_risk(treatment_plan)
-            >>> print(risk)
-            "中等风险"
-        """
+        """评估治疗依从性风险"""
         medications = treatment_plan.get('medications', [])
         procedures = treatment_plan.get('procedures', [])
-
+        
         complexity_score = len(medications) + len(procedures)
-
+        
         if complexity_score >= 5:
             return "高风险(复杂治疗方案)"
         elif complexity_score >= 3:
             return "中等风险"
         else:
             return "低风险"
-
+    
     def get_available_patients(self) -> List[str]:
         """
         获取可用的患者列表
@@ -555,17 +580,59 @@ class EMRTools:
         
         Returns:
             List[str]: 可用患者ID列表
-            
-        Example:
-            >>> patients = get_available_patients()
-            >>> print(patients)
-            ["P001", "P002", "P003"]
         """
         return list(self.patient_records.keys())
 
 
 # 创建全局EMR工具实例
 mcp_tools = EMRTools()
+
+
+# 现在MCP装饰器变得非常简洁
+@app.list_tools()
+async def list_tools() -> List[Tool]:
+    """从注册表自动生成工具列表"""
+    return [
+        Tool(
+            name=tool_info["name"],
+            description=tool_info["description"],
+            inputSchema=tool_info["input_schema"]
+        )
+        for tool_info in TOOL_REGISTRY.values()
+    ]
+
+
+@app.call_tool()
+async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
+    """从注册表自动查找并调用工具"""
+    try:
+        logger.info(f"🛠️ 调用MCP工具: {name}, 参数: {arguments}")
+        
+        if name not in TOOL_REGISTRY:
+            logger.warning(f"未知工具调用: {name}")
+            error_result = {
+                "success": False,
+                "error": f"未知工具: {name}",
+                "available_tools": [tool_info["name"] for tool_info in TOOL_REGISTRY.values()]
+            }
+            return [TextContent(type="text", text=json.dumps(error_result, ensure_ascii=False))]
+        
+        # 从注册表获取处理函数并调用
+        handler = TOOL_REGISTRY[name]["handler"]
+        result_text = await handler(mcp_tools, arguments)
+        
+        return [TextContent(type="text", text=result_text)]
+            
+    except Exception as e:
+        logger.error(f"MCP工具调用失败 {name}: {str(e)}", exc_info=True)
+        error_result = {
+            "success": False,
+            "error": f"工具调用异常: {str(e)}",
+            "tool_name": name,
+            "arguments": arguments,
+            "timestamp": datetime.now().isoformat()
+        }
+        return [TextContent(type="text", text=json.dumps(error_result, ensure_ascii=False))]
 
 
 def call_mcp_tool(tool_name: str, **kwargs) -> Dict[str, Any]:
@@ -589,41 +656,26 @@ def call_mcp_tool(tool_name: str, **kwargs) -> Dict[str, Any]:
         
     Raises:
         ValueError: 当tool_name参数无效时
-        
-    Example:
-        >>> result = call_mcp_tool("get_patient_record", patient_id="P001")
-        >>> print(result["success"])
-        True
-        
-        >>> result = call_mcp_tool("search_patients_by_symptoms", symptoms=["咳嗽", "发热"])
-        >>> print(result["total_matches"])
-        2
     """
     try:
         if tool_name == "get_patient_record":
-            return mcp_tools.get_patient_record(kwargs.get('patient_id'))
+            return asyncio.run(mcp_tools.get_patient_record({"patient_id": kwargs.get('patient_id')}))
         elif tool_name == "get_emr_page_context":
-            return mcp_tools.get_emr_page_context(
-                kwargs.get('patient_id'),
-                kwargs.get('page_type', 'current')
-            )
+            return asyncio.run(mcp_tools.get_emr_page_context({
+                "patient_id": kwargs.get('patient_id'),
+                "page_type": kwargs.get('page_type', 'current')
+            }))
         elif tool_name == "search_patients_by_symptoms":
-            return mcp_tools.search_patients_by_symptoms(kwargs.get('symptoms', []))
+            return asyncio.run(mcp_tools.search_patients_by_symptoms({"symptoms": kwargs.get('symptoms', [])}))
         elif tool_name == "get_medical_history":
-            return mcp_tools.get_medical_history(kwargs.get('patient_id'))
+            return asyncio.run(mcp_tools.get_medical_history({"patient_id": kwargs.get('patient_id')}))
         elif tool_name == "get_treatment_plan":
-            return mcp_tools.get_treatment_plan(kwargs.get('patient_id'))
+            return asyncio.run(mcp_tools.get_treatment_plan({"patient_id": kwargs.get('patient_id')}))
         else:
             return {
                 "success": False,
                 "error": f"未知工具: {tool_name}",
-                "available_tools": [
-                    "get_patient_record",
-                    "get_emr_page_context",
-                    "search_patients_by_symptoms",
-                    "get_medical_history",
-                    "get_treatment_plan"
-                ]
+                "available_tools": [tool_info["name"] for tool_info in TOOL_REGISTRY.values()]
             }
     except Exception as e:
         logger.error(f"MCP工具调用失败 {tool_name}: {str(e)}")
@@ -633,101 +685,28 @@ def call_mcp_tool(tool_name: str, **kwargs) -> Dict[str, Any]:
         }
 
 
-# 导出工具列表函数，供MCP服务器使用
-@app.list_tools()
-async def list_tools() -> List[Tool]:
-    """
-    列出所有可用的MCP工具
+async def run_mcp_server():
+    """运行MCP服务器"""
+    from mcp.types import ServerCapabilities, ToolsCapability
     
-    返回EMR系统提供的所有工具列表，供MCP客户端发现和使用。
+    # 创建服务器能力配置
+    capabilities = ServerCapabilities(
+        tools=ToolsCapability(listChanged=False),
+        resources=None,
+        prompts=None
+    )
     
-    Returns:
-        List[Tool]: MCP工具列表，每个工具包含名称、描述和输入模式
-        
-    Example:
-        >>> tools = await list_tools()
-        >>> print([tool.name for tool in tools])
-        ['get_patient_record', 'get_emr_page_context', ...]
-    """
-    return [
-        Tool(
-            name="get_patient_record",
-            description="获取患者完整病历信息",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "patient_id": {
-                        "type": "string",
-                        "description": "患者唯一标识符"
-                    }
-                },
-                "required": ["patient_id"]
-            }
-        ),
-        Tool(
-            name="get_emr_page_context",
-            description="获取EMR页面上下文信息",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "patient_id": {
-                        "type": "string",
-                        "description": "患者唯一标识符"
-                    },
-                    "page_type": {
-                        "type": "string",
-                        "description": "页面类型 (current, overview, labs, medications)",
-                        "enum": ["current", "overview", "labs", "medications"],
-                        "default": "current"
-                    }
-                },
-                "required": ["patient_id"]
-            }
-        ),
-        Tool(
-            name="search_patients_by_symptoms",
-            description="根据症状搜索患者",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "symptoms": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "症状列表"
-                    }
-                },
-                "required": ["symptoms"]
-            }
-        ),
-        Tool(
-            name="get_medical_history",
-            description="获取患者详细病史",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "patient_id": {
-                        "type": "string",
-                        "description": "患者唯一标识符"
-                    }
-                },
-                "required": ["patient_id"]
-            }
-        ),
-        Tool(
-            name="get_treatment_plan",
-            description="获取患者治疗计划",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "patient_id": {
-                        "type": "string",
-                        "description": "患者唯一标识符"
-                    }
-                },
-                "required": ["patient_id"]
-            }
+    # 启动时打印注册的工具
+    print(f"🔧 已注册 {len(TOOL_REGISTRY)} 个工具:")
+    for name in TOOL_REGISTRY.keys():
+        print(f"  - {name}")
+    
+    async with stdio_server() as (read_stream, write_stream):
+        await app.run(
+            read_stream,
+            write_stream,
+            app.create_initialization_options()
         )
-    ]
 
 
 if __name__ == "__main__":
@@ -737,7 +716,7 @@ if __name__ == "__main__":
     当直接运行此模块时，会执行简单的功能测试，
     验证工具的基本功能是否正常。
     """
-    import asyncio
+    import sys
     
     async def test_tools():
         """测试所有工具功能"""
@@ -757,12 +736,16 @@ if __name__ == "__main__":
         if available_patients:
             # 测试获取患者记录
             patient_id = available_patients[0]
-            result = mcp_tools.get_patient_record(patient_id)
-            print(f"\n获取患者记录测试: {result['success']}")
+            result = await mcp_tools.get_patient_record({"patient_id": patient_id})
+            print(f"\n获取患者记录测试: {json.loads(result)['success']}")
             
             # 测试获取EMR页面上下文
-            context_result = mcp_tools.get_emr_page_context(patient_id, "overview")
-            print(f"获取页面上下文测试: {context_result['success']}")
+            context_result = await mcp_tools.get_emr_page_context({"patient_id": patient_id, "page_type": "overview"})
+            print(f"获取页面上下文测试: {json.loads(context_result)['success']}")
     
-    # 运行测试
-    asyncio.run(test_tools())
+    if len(sys.argv) > 1 and sys.argv[1] == "run":
+        print("🚀 启动EMR MCP工具服务器...")
+        asyncio.run(run_mcp_server())
+    else:
+        # 运行测试
+        asyncio.run(test_tools())

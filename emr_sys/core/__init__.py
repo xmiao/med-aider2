@@ -4,9 +4,9 @@ EMR系统核心模块
 """
 
 # from .emr_server import MCPEMRServer  # 暂时注释掉，避免mcp包依赖问题
-from .emr_tools import MCPEMRTools
+from .emr_tools import EMRTools
 
 __all__ = [
     # "MCPEMRServer",  # 暂时注释掉，避免mcp包依赖问题
-    "MCPEMRTools"
+    "EMRTools"
 ]

@@ -1134,6 +1134,12 @@ class ClinicalReasoningAgent:
         - clear_memory: 清空记忆/重置会话
         - help: 帮助
         - status: 状态
+        - view_labs: 查看实验室结果 (参数: patient_name)
+        - view_medications: 查看药物信息 (参数: patient_name)
+        - view_history: 查看病史 (参数: patient_name)
+        - view_treatment: 查看治疗计划 (参数: patient_name)
+        - search_patients: 搜索患者 (参数: search_criteria)
+        - navigate_emr: 导航EMR页面 (参数: page_type)
         - clinical_query: 临床问题 (需要复杂推理)
         - other: 其他非指令内容
 
@@ -1144,6 +1150,8 @@ class ClinicalReasoningAgent:
             "confidence": 0.0-1.0,
             "parameters": {{
                 "patient_name": "患者姓名或ID (如果适用)",
+                "search_criteria": "搜索条件 (如果适用)",
+                "page_type": "页面类型 (如果适用)",
                 "other_params": "其他参数"
             }},
             "reasoning": "判断理由"
@@ -1286,6 +1294,30 @@ class ClinicalReasoningAgent:
         
         elif action_type == "status":
             return self._handle_status(message, session_id, None)
+        
+        elif action_type == "view_labs":
+            patient_name = parameters.get("patient_name")
+            return self._handle_view_labs(message, session_id, patient_name)
+        
+        elif action_type == "view_medications":
+            patient_name = parameters.get("patient_name")
+            return self._handle_view_medications(message, session_id, patient_name)
+        
+        elif action_type == "view_history":
+            patient_name = parameters.get("patient_name")
+            return self._handle_view_history(message, session_id, patient_name)
+        
+        elif action_type == "view_treatment":
+            patient_name = parameters.get("patient_name")
+            return self._handle_view_treatment(message, session_id, patient_name)
+        
+        elif action_type == "search_patients":
+            search_criteria = parameters.get("search_criteria")
+            return self._handle_search_patients(message, session_id, search_criteria)
+        
+        elif action_type == "navigate_emr":
+            page_type = parameters.get("page_type")
+            return self._handle_navigate_emr(message, session_id, page_type)
         
         else:
             return {
@@ -1495,6 +1527,395 @@ class ClinicalReasoningAgent:
             "simple_action": True
         }
     
+    def _handle_view_labs(self, message: str, session_id: str, patient_name: str = None) -> Dict[str, Any]:
+        """处理查看实验室结果指令"""
+        try:
+            patient_id = self._get_patient_id_by_name(patient_name, session_id)
+            if not patient_id:
+                return {
+                    "success": False,
+                    "response": f"❌ 未找到患者: {patient_name or '当前患者'}",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+            
+            # 获取实验室结果
+            emr_context = call_mcp_tool("get_emr_page_context", patient_id=patient_id, page_type="labs")
+            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            
+            if not patient_result.get("success"):
+                return {
+                    "success": False,
+                    "response": f"❌ 获取患者信息失败: {patient_result.get('error')}",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+            
+            patient_record = patient_result["record"]
+            lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
+            context = emr_context.get("context", {}) if emr_context.get("success") else {}
+            
+            # 构建响应
+            response = f"""
+## 🔬 实验室结果 - {patient_record.get('name')}
+
+### 📊 主要实验室指标
+{self._format_lab_results(lab_results)}
+
+### 📈 趋势分析
+{self._format_lab_trends(context.get('trend_analysis', {}))}
+
+### ⚠️ 异常指标
+{self._format_abnormal_labs(lab_results)}
+
+### 📋 待完成检查
+{self._format_pending_tests(context.get('pending_tests', []))}
+"""
+            
+            # 更新会话记忆
+            self._update_clinical_memory(session_id, message, response)
+            
+            return {
+                "success": True,
+                "response": response,
+                "session_id": session_id,
+                "timestamp": self._get_timestamp(),
+                "memory_length": len(self.conversation_memory[session_id]),
+                "reasoning_framework": "简单指令",
+                "simple_action": True
+            }
+        except Exception as e:
+            logger.error(f"处理查看实验室结果指令失败: {str(e)}", exc_info=True)
+            return {
+                "success": False,
+                "response": f"❌ 处理实验室结果失败: {str(e)}",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+    
+    def _handle_view_medications(self, message: str, session_id: str, patient_name: str = None) -> Dict[str, Any]:
+        """处理查看药物信息指令"""
+        try:
+            patient_id = self._get_patient_id_by_name(patient_name, session_id)
+            if not patient_id:
+                return {
+                    "success": False,
+                    "response": f"❌ 未找到患者: {patient_name or '当前患者'}",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+            
+            # 获取药物信息
+            emr_context = call_mcp_tool("get_emr_page_context", patient_id=patient_id, page_type="medications")
+            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            
+            if not patient_result.get("success"):
+                return {
+                    "success": False,
+                    "response": f"❌ 获取患者信息失败: {patient_result.get('error')}",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+            
+            patient_record = patient_result["record"]
+            context = emr_context.get("context", {}) if emr_context.get("success") else {}
+            
+            # 构建响应
+            response = f"""
+## 💊 药物信息 - {patient_record.get('name')}
+
+### 💊 当前用药
+{self._format_current_medications(context.get('current_medications', []))}
+
+### 📝 新处方
+{self._format_new_prescriptions(context.get('new_prescriptions', []))}
+
+### ⚠️ 过敏信息
+{self._format_allergies(context.get('allergies', []))}
+
+### 💡 用药建议
+- 检查药物相互作用
+- 评估用药依从性
+- 监测药物副作用
+"""
+            
+            # 更新会话记忆
+            self._update_clinical_memory(session_id, message, response)
+            
+            return {
+                "success": True,
+                "response": response,
+                "session_id": session_id,
+                "timestamp": self._get_timestamp(),
+                "memory_length": len(self.conversation_memory[session_id]),
+                "reasoning_framework": "简单指令",
+                "simple_action": True
+            }
+        except Exception as e:
+            logger.error(f"处理查看药物信息指令失败: {str(e)}")
+            return {
+                "success": False,
+                "response": f"❌ 处理药物信息失败: {str(e)}",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+    
+    def _handle_view_history(self, message: str, session_id: str, patient_name: str = None) -> Dict[str, Any]:
+        """处理查看病史指令"""
+        try:
+            patient_id = self._get_patient_id_by_name(patient_name, session_id)
+            if not patient_id:
+                return {
+                    "success": False,
+                    "response": f"❌ 未找到患者: {patient_name or '当前患者'}",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+            
+            # 获取病史信息
+            history_result = call_mcp_tool("get_medical_history", patient_id=patient_id)
+            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            
+            if not patient_result.get("success"):
+                return {
+                    "success": False,
+                    "response": f"❌ 获取患者信息失败: {patient_result.get('error')}",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+            
+            patient_record = patient_result["record"]
+            medical_history = history_result.get("medical_history", {}) if history_result.get("success") else {}
+            
+            # 构建响应
+            response = f"""
+## 📋 病史信息 - {patient_record.get('name')}
+
+### 🏥 慢性疾病
+{self._format_chronic_conditions(medical_history.get('chronic_conditions', []))}
+
+### ⚠️ 过敏史
+{self._format_allergies(medical_history.get('allergies', []))}
+
+### 🔪 手术史
+{self._format_surgeries(medical_history.get('surgeries', []))}
+
+### 💊 长期用药
+{self._format_long_term_medications(medical_history.get('medications', []))}
+
+### 📊 病史总结
+{history_result.get('summary', '无显著病史')}
+"""
+            
+            # 更新会话记忆
+            self._update_clinical_memory(session_id, message, response)
+            
+            return {
+                "success": True,
+                "response": response,
+                "session_id": session_id,
+                "timestamp": self._get_timestamp(),
+                "memory_length": len(self.conversation_memory[session_id]),
+                "reasoning_framework": "简单指令",
+                "simple_action": True
+            }
+        except Exception as e:
+            logger.error(f"处理查看病史指令失败: {str(e)}")
+            return {
+                "success": False,
+                "response": f"❌ 处理病史信息失败: {str(e)}",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+    
+    def _handle_view_treatment(self, message: str, session_id: str, patient_name: str = None) -> Dict[str, Any]:
+        """处理查看治疗计划指令"""
+        try:
+            patient_id = self._get_patient_id_by_name(patient_name, session_id)
+            if not patient_id:
+                return {
+                    "success": False,
+                    "response": f"❌ 未找到患者: {patient_name or '当前患者'}",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+            
+            # 获取治疗计划
+            treatment_result = call_mcp_tool("get_treatment_plan", patient_id=patient_id)
+            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            
+            if not patient_result.get("success"):
+                return {
+                    "success": False,
+                    "response": f"❌ 获取患者信息失败: {patient_result.get('error')}",
+                    "session_id": session_id,
+                    "timestamp": self._get_timestamp()
+                }
+            
+            patient_record = patient_result["record"]
+            treatment_plan = treatment_result.get("treatment_plan", {}) if treatment_result.get("success") else {}
+            assessment = treatment_result.get("assessment", {})
+            
+            # 构建响应
+            response = f"""
+## 🎯 治疗计划 - {patient_record.get('name')}
+
+### 📋 诊断评估
+{self._format_assessment(assessment)}
+
+### 💊 药物治疗
+{self._format_treatment_medications(treatment_plan.get('medications', []))}
+
+### 🏥 治疗措施
+{self._format_procedures(treatment_plan.get('procedures', []))}
+
+### 📅 随访计划
+{self._format_followup_plan(treatment_plan.get('followup', {}))}
+
+### ⚠️ 依从性风险
+{self._format_compliance_risk(treatment_result.get('compliance_risk', '未知'))}
+"""
+            
+            # 更新会话记忆
+            self._update_clinical_memory(session_id, message, response)
+            
+            return {
+                "success": True,
+                "response": response,
+                "session_id": session_id,
+                "timestamp": self._get_timestamp(),
+                "memory_length": len(self.conversation_memory[session_id]),
+                "reasoning_framework": "简单指令",
+                "simple_action": True
+            }
+        except Exception as e:
+            logger.error(f"处理查看治疗计划指令失败: {str(e)}")
+            return {
+                "success": False,
+                "response": f"❌ 处理治疗计划失败: {str(e)}",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+    
+    def _handle_search_patients(self, message: str, session_id: str, search_criteria: str = None) -> Dict[str, Any]:
+        """处理搜索患者指令"""
+        if not search_criteria:
+            return {
+                "success": False,
+                "response": "❌ 请提供搜索条件",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+        
+        # 提取症状关键词
+        symptoms = self._extract_symptoms_from_query(search_criteria)
+        
+        # 搜索患者
+        search_result = call_mcp_tool("search_patients_by_symptoms", symptoms=symptoms)
+        
+        if not search_result.get("success"):
+            return {
+                "success": False,
+                "response": f"❌ 搜索失败: {search_result.get('error')}",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+        
+        matched_patients = search_result.get("matched_patients", [])
+        
+        # 构建响应
+        if not matched_patients:
+            response = f"❌ 未找到符合条件 '{search_criteria}' 的患者"
+        else:
+            response = f"""
+## 🔍 患者搜索结果 - '{search_criteria}'
+
+### 📊 搜索结果
+- **搜索条件**: {search_criteria}
+- **匹配症状**: {', '.join(symptoms)}
+- **找到患者**: {len(matched_patients)} 个
+
+### 📋 匹配患者列表
+{self._format_search_results(matched_patients)}
+"""
+        
+        # 更新会话记忆
+        self._update_clinical_memory(session_id, message, response)
+        
+        return {
+            "success": True,
+            "response": response,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": len(self.conversation_memory[session_id]),
+            "reasoning_framework": "简单指令",
+            "simple_action": True
+        }
+    
+    def _handle_navigate_emr(self, message: str, session_id: str, page_type: str = None) -> Dict[str, Any]:
+        """处理导航EMR页面指令"""
+        if not page_type:
+            return {
+                "success": False,
+                "response": "❌ 请指定要导航的页面类型",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+        
+        # 获取当前患者ID
+        available_patients = get_available_patients()
+        if not available_patients:
+            return {
+                "success": False,
+                "response": "❌ 没有可用的患者记录",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+        
+        patient_id = available_patients[0]  # 使用第一个患者
+        
+        # 获取页面上下文
+        emr_context = call_mcp_tool("get_emr_page_context", patient_id=patient_id, page_type=page_type)
+        
+        if not emr_context.get("success"):
+            return {
+                "success": False,
+                "response": f"❌ 导航失败: {emr_context.get('error')}",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+        
+        context = emr_context.get("context", {})
+        
+        # 构建响应
+        response = f"""
+## 📄 EMR页面导航 - {context.get('current_page', page_type)}
+
+### 📋 页面概览
+{self._format_page_overview(context)}
+
+### 🔍 关键信息
+{self._format_page_key_info(context)}
+
+### 💡 操作建议
+- 查看详细信息
+- 执行相关操作
+- 记录观察结果
+"""
+        
+        # 更新会话记忆
+        self._update_clinical_memory(session_id, message, response)
+        
+        return {
+            "success": True,
+            "response": response,
+            "session_id": session_id,
+            "timestamp": self._get_timestamp(),
+            "memory_length": len(self.conversation_memory[session_id]),
+            "reasoning_framework": "简单指令",
+            "simple_action": True
+        }
+    
     def _get_timestamp(self) -> str:
         """获取当前时间戳"""
         return datetime.now().isoformat()
@@ -1556,6 +1977,235 @@ class ClinicalReasoningAgent:
             "reasoning_steps": reasoning_steps,
             "has_structured_data": bool(patient_info.get("demographics") or patient_info.get("symptoms"))
         }
+    
+    # ==================== 辅助方法 ====================
+    
+    def _get_patient_id_by_name(self, patient_name: str, session_id: str) -> Optional[str]:
+        """根据患者姓名获取患者ID"""
+        available_patients = get_available_patients()
+        if not available_patients:
+            return None
+        
+        if not patient_name:
+            # 如果没有指定患者，使用第一个可用患者作为默认
+            return available_patients[0]
+        
+        # 搜索匹配的患者
+        for patient_id in available_patients:
+            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            if patient_result.get("success"):
+                patient_record = patient_result["record"]
+                if patient_name.lower() in patient_record.get('name', '').lower():
+                    return patient_id
+        return None
+    
+    def _format_lab_results(self, lab_results: Dict) -> str:
+        """格式化实验室结果"""
+        if not lab_results:
+            return "- 无实验室结果数据"
+        
+        formatted = []
+        for test_name, test_result in lab_results.items():
+            if isinstance(test_result, dict):
+                # 处理嵌套的实验室结果（如CBC）
+                for sub_test, sub_result in test_result.items():
+                    formatted.append(f"- **{test_name}.{sub_test}**: {sub_result}")
+            else:
+                formatted.append(f"- **{test_name}**: {test_result}")
+        
+        return "\n".join(formatted)
+    
+    def _format_lab_trends(self, trends: Dict) -> str:
+        """格式化实验室趋势分析"""
+        if not trends:
+            return "- 无趋势分析数据"
+        
+        formatted = []
+        for test_name, trend in trends.items():
+            formatted.append(f"- **{test_name}**: {trend}")
+        
+        return "\n".join(formatted)
+    
+    def _format_abnormal_labs(self, lab_results: Dict) -> str:
+        """格式化异常实验室指标"""
+        abnormal_labs = []
+        
+        # 简单的异常检测逻辑
+        for test_name, test_result in lab_results.items():
+            if isinstance(test_result, str):
+                if "高" in test_result or "低" in test_result or "异常" in test_result:
+                    abnormal_labs.append(f"- **{test_name}**: {test_result}")
+        
+        if not abnormal_labs:
+            return "- 无显著异常指标"
+        
+        return "\n".join(abnormal_labs)
+    
+    def _format_pending_tests(self, pending_tests: List[str]) -> str:
+        """格式化待完成检查"""
+        if not pending_tests:
+            return "- 无待完成检查"
+        
+        formatted = [f"- {test}" for test in pending_tests]
+        return "\n".join(formatted)
+    
+    def _format_current_medications(self, medications: List[str]) -> str:
+        """格式化当前用药"""
+        if not medications:
+            return "- 无当前用药"
+        
+        formatted = [f"- {med}" for med in medications]
+        return "\n".join(formatted)
+    
+    def _format_new_prescriptions(self, prescriptions: List[str]) -> str:
+        """格式化新处方"""
+        if not prescriptions:
+            return "- 无新处方"
+        
+        formatted = [f"- {prescription}" for prescription in prescriptions]
+        return "\n".join(formatted)
+    
+    def _format_allergies(self, allergies: List[str]) -> str:
+        """格式化过敏信息"""
+        if not allergies:
+            return "- 无已知过敏"
+        
+        formatted = [f"- {allergy}" for allergy in allergies]
+        return "\n".join(formatted)
+    
+    def _format_chronic_conditions(self, conditions: List[str]) -> str:
+        """格式化慢性疾病"""
+        if not conditions:
+            return "- 无慢性疾病"
+        
+        formatted = [f"- {condition}" for condition in conditions]
+        return "\n".join(formatted)
+    
+    def _format_surgeries(self, surgeries: List[str]) -> str:
+        """格式化手术史"""
+        if not surgeries:
+            return "- 无手术史"
+        
+        formatted = [f"- {surgery}" for surgery in surgeries]
+        return "\n".join(formatted)
+    
+    def _format_long_term_medications(self, medications: List[str]) -> str:
+        """格式化长期用药"""
+        if not medications:
+            return "- 无长期用药"
+        
+        formatted = [f"- {med}" for med in medications[:5]]  # 只显示前5个
+        if len(medications) > 5:
+            formatted.append(f"- ... 还有 {len(medications) - 5} 个药物")
+        return "\n".join(formatted)
+    
+    def _format_assessment(self, assessment: Dict) -> str:
+        """格式化诊断评估"""
+        if not assessment:
+            return "- 无诊断评估"
+        
+        formatted = []
+        if assessment.get('primary_diagnosis'):
+            formatted.append(f"- **主要诊断**: {assessment['primary_diagnosis']}")
+        if assessment.get('differential_diagnosis'):
+            formatted.append(f"- **鉴别诊断**: {', '.join(assessment['differential_diagnosis'])}")
+        if assessment.get('severity'):
+            formatted.append(f"- **严重程度**: {assessment['severity']}")
+        
+        return "\n".join(formatted) if formatted else "- 无诊断评估"
+    
+    def _format_treatment_medications(self, medications: List[str]) -> str:
+        """格式化治疗药物"""
+        if not medications:
+            return "- 无治疗药物"
+        
+        formatted = [f"- {med}" for med in medications]
+        return "\n".join(formatted)
+    
+    def _format_procedures(self, procedures: List[str]) -> str:
+        """格式化治疗措施"""
+        if not procedures:
+            return "- 无治疗措施"
+        
+        formatted = [f"- {procedure}" for procedure in procedures]
+        return "\n".join(formatted)
+    
+    def _format_followup_plan(self, followup: Dict) -> str:
+        """格式化随访计划"""
+        if not followup:
+            return "- 无随访计划"
+        
+        formatted = []
+        if followup.get('schedule'):
+            formatted.append(f"- **随访时间**: {followup['schedule']}")
+        if followup.get('monitoring'):
+            formatted.append(f"- **监测项目**: {followup['monitoring']}")
+        if followup.get('goals'):
+            formatted.append(f"- **治疗目标**: {followup['goals']}")
+        
+        return "\n".join(formatted) if formatted else "- 无随访计划"
+    
+    def _format_compliance_risk(self, risk: str) -> str:
+        """格式化依从性风险"""
+        return f"- **依从性风险**: {risk}"
+    
+    def _format_search_results(self, matched_patients: List[Dict]) -> str:
+        """格式化搜索结果"""
+        if not matched_patients:
+            return "- 无匹配患者"
+        
+        formatted = []
+        for patient in matched_patients:
+            formatted.append(f"- **{patient.get('name')}** (ID: {patient.get('patient_id')})")
+            formatted.append(f"  - 年龄: {patient.get('age')}, 性别: {patient.get('gender')}")
+            formatted.append(f"  - 主诉: {patient.get('chief_complaint', '无')}")
+            formatted.append(f"  - 匹配症状: {', '.join(patient.get('matched_symptoms', []))}")
+            formatted.append(f"  - 初步诊断: {patient.get('primary_diagnosis', '无')}")
+            formatted.append("")
+        
+        return "\n".join(formatted)
+    
+    def _format_page_overview(self, context: Dict) -> str:
+        """格式化页面概览"""
+        if not context:
+            return "- 无页面信息"
+        
+        formatted = []
+        if context.get('current_page'):
+            formatted.append(f"- **当前页面**: {context['current_page']}")
+        if context.get('patient_summary'):
+            summary = context['patient_summary']
+            formatted.append(f"- **患者**: {summary.get('name')} ({summary.get('age')}岁, {summary.get('gender')})")
+            formatted.append(f"- **主诉**: {summary.get('chief_complaint', '无')}")
+        
+        return "\n".join(formatted) if formatted else "- 无页面信息"
+    
+    def _format_page_key_info(self, context: Dict) -> str:
+        """格式化页面关键信息"""
+        if not context:
+            return "- 无关键信息"
+        
+        formatted = []
+        if context.get('active_alerts'):
+            formatted.append(f"- **活跃警报**: {', '.join(context['active_alerts'])}")
+        if context.get('lab_results'):
+            formatted.append(f"- **实验室结果**: {len(context['lab_results'])} 项")
+        if context.get('current_medications'):
+            formatted.append(f"- **当前用药**: {len(context['current_medications'])} 种")
+        
+        return "\n".join(formatted) if formatted else "- 无关键信息"
+    
+    def _extract_symptoms_from_query(self, query: str) -> List[str]:
+        """从查询中提取症状"""
+        # 简单的症状提取逻辑
+        common_symptoms = ["发热", "咳嗽", "头痛", "腹痛", "腹泻", "胸闷", "气短", "心悸", "乏力", "恶心"]
+        found_symptoms = []
+        
+        for symptom in common_symptoms:
+            if symptom in query:
+                found_symptoms.append(symptom)
+        
+        return found_symptoms if found_symptoms else ["发热"]  # 默认返回发热
 
 
 # 全局智能体实例

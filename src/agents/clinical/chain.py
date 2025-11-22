@@ -30,7 +30,8 @@ class ReasoningChain:
     
     def to_markdown(self) -> str:
         """转换为Markdown格式的思维链"""
-        md = "## 🧠 思维链推理过程\n\n"
+        md = "<think>\n"
+        md += "## 🧠 思维链推理过程\n\n"
         
         for i, step in enumerate(self.steps, 1):
             md += f"### 步骤 {i}: {step['type']}\n"
@@ -39,6 +40,7 @@ class ReasoningChain:
                 md += f"*置信度: {step['confidence']}*\n"
             md += "\n"
         
+        md += "</think>\n\n"
         return md
     
     def add_hypothesis(self, hypothesis: str, supporting_evidence: List[str] = None):

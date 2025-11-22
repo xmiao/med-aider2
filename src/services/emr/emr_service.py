@@ -163,6 +163,23 @@ class EMRService(EMRInterface, EMRIntegrationInterface):
                 "error": f"获取治疗计划失败: {str(e)}"
             }
     
+    def get_emr_page_context(self, patient_id: str, page_type: str = "overview") -> Dict[str, Any]:
+        """获取EMR页面上下文"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, f'/patients/{patient_id}/context'),
+                params={'page_type': page_type},
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"获取EMR页面上下文失败: {str(e)}")
+            return {
+                "success": False,
+                "error": f"获取EMR页面上下文失败: {str(e)}"
+            }
+    
     def get_lab_results(self, patient_id: str) -> Dict[str, Any]:
         """获取患者实验室结果"""
         try:

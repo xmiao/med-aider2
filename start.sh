@@ -66,15 +66,19 @@ kill_port_process() {
 check_service_health() {
     local port=$1
     local service_name=$2
-    local max_attempts=10
+    local max_attempts=15
     local attempt=1
     
     echo "检查 $service_name 健康状态..."
     
     while [ $attempt -le $max_attempts ]; do
         if curl -s http://localhost:$port/health > /dev/null; then
-            echo "✅ $service_name 健康检查通过"
-            return 0
+            # 额外检查健康响应内容
+            health_response=$(curl -s http://localhost:$port/health)
+            if echo "$health_response" | grep -q '"status":"healthy"'; then
+                echo "✅ $service_name 健康检查通过"
+                return 0
+            fi
         fi
         
         echo "等待 $service_name 启动... ($attempt/$max_attempts)"

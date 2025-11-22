@@ -79,6 +79,66 @@ class MedAiderCLI:
             console.print(f"[red]连接错误: {e}[/red]")
             return None
     
+    def stream_chat(self, message: str) -> bool:
+        """流式聊天消息"""
+        try:
+            response = requests.post(
+                f"{self.api_url}/chat/stream",
+                json={
+                    "message": message,
+                    "session_id": self.session_id
+                },
+                stream=True,
+                timeout=120
+            )
+            
+            if response.status_code == 200:
+                console.print("[dim]开始接收流式响应...[/dim]")
+                
+                full_response = ""
+                for line in response.iter_lines():
+                    if line:
+                        line = line.decode('utf-8')
+                        if line.startswith('data: '):
+                            data = line[6:]  # 移除 'data: ' 前缀
+                            try:
+                                event = json.loads(data)
+                                event_type = event.get('type')
+                                
+                                if event_type == 'start':
+                                    console.print(f"[dim]会话开始: {event.get('session_id')}[/dim]")
+                                elif event_type == 'thinking':
+                                    console.print(f"[yellow]🧠 {event.get('content')}[/yellow]")
+                                elif event_type == 'reasoning':
+                                    console.print(f"[cyan]🔍 {event.get('content')}[/cyan]")
+                                elif event_type == 'chunk':
+                                    content = event.get('content', '')
+                                    console.print(content, end='')
+                                    full_response += content
+                                elif event_type == 'error':
+                                    console.print(f"[red]❌ 错误: {event.get('content')}[/red]")
+                                    return False
+                                elif event_type == 'end':
+                                    success = event.get('success', False)
+                                    if success:
+                                        console.print(f"\n[green]✅ 响应完成 (总长度: {len(full_response)} 字符)[/green]")
+                                        return True
+                                    else:
+                                        console.print(f"\n[red]❌ 响应失败[/red]")
+                                        return False
+                                    
+                            except json.JSONDecodeError:
+                                console.print(f"[yellow]⚠️ 无法解析JSON: {data[:50]}...[/yellow]")
+                
+                return True
+            else:
+                console.print(f"[red]流式请求失败: {response.status_code}[/red]")
+                return False
+                
+        except requests.exceptions.RequestException as e:
+            console.print(f"[red]流式连接错误: {e}[/red]")
+            return False
+    
     def clear_memory(self) -> bool:
         """清除对话记忆"""
         try:
@@ -109,8 +169,9 @@ def cli(ctx, api_url):
 
 
 @cli.command()
+@click.option('--stream', is_flag=True, help='启用流式输出模式')
 @click.pass_context
-def interactive(ctx):
+def interactive(ctx, stream):
     """进入交互式对话模式"""
     cli_instance = ctx.obj['cli']
     
@@ -120,11 +181,15 @@ def interactive(ctx):
         console.print(f"请确保服务器正在运行: {cli_instance.api_url}")
         return
     
+    mode_info = "[bold cyan]流式模式[/bold cyan]" if stream else "[bold yellow]标准模式[/bold yellow]"
+    
     console.print(Panel.fit(
-        "[bold green]欢迎使用 Med-Aider2 智能体[/bold green]\n"
+        f"[bold green]欢迎使用 Med-Aider2 智能体[/bold green]\n"
+        f"模式: {mode_info}\n"
         "输入 'quit' 或 'exit' 退出\n"
         "输入 'clear' 清除对话记忆\n"
-        "输入 'help' 查看帮助",
+        "输入 'help' 查看帮助\n"
+        "输入 'mode' 切换流式/标准模式",
         title="智能体终端"
     ))
     
@@ -147,37 +212,50 @@ def interactive(ctx):
                     "- quit/exit/退出: 退出程序\n"
                     "- clear/清除: 清除对话记忆\n"
                     "- help/帮助: 显示此帮助信息\n"
+                    "- mode: 切换流式/标准模式\n"
                     "- 其他任何输入: 与智能体对话",
                     title="帮助"
                 ))
                 continue
+            elif user_input.lower() in ['mode', '模式']:
+                stream = not stream
+                mode_info = "[bold cyan]流式模式[/bold cyan]" if stream else "[bold yellow]标准模式[/bold yellow]"
+                console.print(f"[green]已切换到 {mode_info}[/green]")
+                continue
             
-            # 显示思考中...
-            console.print("[dim]正在发送请求到智能体...[/dim]")
-            with console.status("[bold green]智能体正在思考...[/bold green]"):
-                result = cli_instance.chat(user_input)
-            
-            if result and result.get('success'):
-                response_text = result.get('response', '')
-                
-                # 显示交互过程
-                console.print(f"[dim]请求时间: {result.get('timestamp', '未知')}[/dim]")
-                console.print(f"[dim]会话ID: {result.get('session_id', '未知')}[/dim]")
-                
-                # 使用Markdown格式显示响应
-                md = Markdown(response_text)
-                console.print(Panel(
-                    md,
-                    title="[bold green]智能体[/bold green]",
-                    border_style="green"
-                ))
-                
-                # 显示响应统计
-                response_length = len(response_text)
-                console.print(f"[dim]响应长度: {response_length} 字符[/dim]")
+            if stream:
+                # 流式模式
+                console.print(f"[dim]正在发送流式请求...[/dim]")
+                success = cli_instance.stream_chat(user_input)
+                if not success:
+                    console.print("[red]流式请求失败[/red]")
             else:
-                error_msg = result.get('error', '未知错误') if result else '连接失败'
-                console.print(f"[red]错误: {error_msg}[/red]")
+                # 标准模式
+                console.print("[dim]正在发送请求到智能体...[/dim]")
+                with console.status("[bold green]智能体正在思考...[/bold green]"):
+                    result = cli_instance.chat(user_input)
+                
+                if result and result.get('success'):
+                    response_text = result.get('response', '')
+                    
+                    # 显示交互过程
+                    console.print(f"[dim]请求时间: {result.get('timestamp', '未知')}[/dim]")
+                    console.print(f"[dim]会话ID: {result.get('session_id', '未知')}[/dim]")
+                    
+                    # 使用Markdown格式显示响应
+                    md = Markdown(response_text)
+                    console.print(Panel(
+                        md,
+                        title="[bold green]智能体[/bold green]",
+                        border_style="green"
+                    ))
+                    
+                    # 显示响应统计
+                    response_length = len(response_text)
+                    console.print(f"[dim]响应长度: {response_length} 字符[/dim]")
+                else:
+                    error_msg = result.get('error', '未知错误') if result else '连接失败'
+                    console.print(f"[red]错误: {error_msg}[/red]")
                 
         except KeyboardInterrupt:
             console.print("\n[yellow]程序被中断[/yellow]")

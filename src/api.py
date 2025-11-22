@@ -10,8 +10,11 @@ Med-Aider2 RESTful API 服务模块
 """
 
 import logging
+import json
+import time
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 
@@ -199,6 +202,83 @@ async def async_chat_with_agent(request: ChatRequest):
         )
 
 
+@app.post("/chat/stream")
+async def stream_chat_with_agent(request: ChatRequest):
+    """
+    流式与临床思维智能体对话
+    
+    实时流式输出智能体的响应内容，提供更好的用户体验。
+    
+    Args:
+        request: 包含消息内容和会话ID的请求
+        
+    Returns:
+        流式响应，实时输出智能体的思考过程
+    """
+    logger.info(f"处理流式聊天请求 - 会话: {request.session_id}")
+    
+    async def generate_stream():
+        """生成流式响应"""
+        try:
+            # 首先发送开始信号
+            yield f"data: {json.dumps({'type': 'start', 'session_id': request.session_id})}\n\n"
+            
+            # 处理简单指令（快速响应）
+            simple_action_result = agent_instance._handle_simple_actions(request.message, request.session_id)
+            if simple_action_result:
+                # 如果是简单指令，直接返回完整响应
+                response_text = simple_action_result.get('response', '')
+                for chunk in _chunk_text(response_text, chunk_size=50):
+                    yield f"data: {json.dumps({'type': 'chunk', 'content': chunk})}\n\n"
+                yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"
+                return
+            
+            # 对于复杂推理，模拟流式输出
+            yield f"data: {json.dumps({'type': 'thinking', 'content': '🧠 正在分析临床信息...'})}\n\n"
+            
+            # 获取完整响应
+            result = agent_instance.chat(
+                message=request.message,
+                session_id=request.session_id
+            )
+            
+            if result["success"]:
+                # 流式输出响应内容
+                response_text = result["response"]
+                
+                # 先输出思维链部分
+                if "🧠 思维链推理过程" in response_text:
+                    thinking_part = response_text.split("🧠 思维链推理过程")[1].split("\n\n")[0]
+                    yield f"data: {json.dumps({'type': 'reasoning', 'content': '🧠 思维链推理过程' + thinking_part})}\n\n"
+                
+                # 然后输出主要响应内容
+                main_response = response_text.split("🧠 思维链推理过程")[-1] if "🧠 思维链推理过程" in response_text else response_text
+                
+                for chunk in _chunk_text(main_response, chunk_size=30):
+                    yield f"data: {json.dumps({'type': 'chunk', 'content': chunk})}\n\n"
+                
+                yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"
+            else:
+                yield f"data: {json.dumps({'type': 'error', 'content': result['error']})}\n\n"
+                yield f"data: {json.dumps({'type': 'end', 'success': False})}\n\n"
+                
+        except Exception as e:
+            logger.error(f"流式聊天处理失败: {str(e)}")
+            yield f"data: {json.dumps({'type': 'error', 'content': f'处理失败: {str(e)}'})}\n\n"
+            yield f"data: {json.dumps({'type': 'end', 'success': False})}\n\n"
+    
+    return StreamingResponse(
+        generate_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "Cache-Control"
+        }
+    )
+
+
 @app.post("/memory/clear", response_model=ClearMemoryResponse)
 async def clear_memory(request: ClearMemoryRequest):
     """
@@ -275,6 +355,26 @@ async def get_config():
         "host": config.HOST,
         "port": config.PORT
     }
+
+
+def _chunk_text(text: str, chunk_size: int = 30) -> list:
+    """
+    将文本分割成小块，用于流式输出
+    
+    Args:
+        text: 要分割的文本
+        chunk_size: 每个块的大小
+        
+    Returns:
+        文本块列表
+    """
+    chunks = []
+    for i in range(0, len(text), chunk_size):
+        chunk = text[i:i + chunk_size]
+        chunks.append(chunk)
+        # 添加小延迟以模拟实时输出
+        time.sleep(0.05)
+    return chunks
 
 
 # ==================== 应用启动 ====================

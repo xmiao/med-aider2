@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 class SimpleEMRService:
     """简化的EMR独立服务类"""
     
-    def __init__(self, data_dir: str = "data/patient_records", host: str = "0.0.0.0", port: int = 8002):
+    def __init__(self, data_dir: str = "emr_sys/data/patient_records", host: str = "0.0.0.0", port: int = 8002):
         """
         初始化简化的EMR独立服务
         
@@ -217,7 +217,7 @@ class SimpleEMRService:
         asyncio.run(self.start_service())
 
 
-def create_simple_emr_service(data_dir: str = "data/patient_records", host: str = "0.0.0.0", port: int = 8002) -> SimpleEMRService:
+def create_simple_emr_service(data_dir: str = "emr_sys/data/patient_records", host: str = "0.0.0.0", port: int = 8002) -> SimpleEMRService:
     """创建简化的EMR服务实例"""
     return SimpleEMRService(data_dir=data_dir, host=host, port=port)
 
@@ -229,7 +229,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="启动简化的EMR独立服务")
     parser.add_argument("--host", default="0.0.0.0", help="服务主机地址")
     parser.add_argument("--port", type=int, default=8002, help="服务端口")
-    parser.add_argument("--data-dir", default="data/patient_records", help="患者数据目录")
+    parser.add_argument("--data-dir", default="emr_sys/data/patient_records", help="患者数据目录")
     
     args = parser.parse_args()
     

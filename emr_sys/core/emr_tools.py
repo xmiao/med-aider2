@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 class MCPEMRTools:
     """MCP EMR工具类"""
     
-    def __init__(self, data_dir: str = "data/patient_records"):
+    def __init__(self, data_dir: str = "emr_sys/data/patient_records"):
         """初始化MCP EMR工具"""
         self.data_dir = data_dir
         self.patient_records = {}

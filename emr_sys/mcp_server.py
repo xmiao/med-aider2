@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 class MCPEMRServerLauncher:
     """MCP EMR服务器启动器"""
     
-    def __init__(self, data_dir: str = "data/patient_records"):
+    def __init__(self, data_dir: str = "emr_sys/data/patient_records"):
         """
         初始化MCP服务器启动器
         
@@ -179,7 +179,7 @@ async def main():
     import argparse
     
     parser = argparse.ArgumentParser(description="EMR MCP服务器启动器")
-    parser.add_argument("--data-dir", default="data/patient_records", help="患者数据目录")
+    parser.add_argument("--data-dir", default="emr_sys/data/patient_records", help="患者数据目录")
     parser.add_argument("--test", action="store_true", help="测试服务器功能")
     parser.add_argument("--register", action="store_true", help="自动注册到med-aider")
     parser.add_argument("--mcp-mode", action="store_true", help="MCP服务器模式")

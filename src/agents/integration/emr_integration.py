@@ -166,7 +166,7 @@ class EMRIntegration:
                     "error": f"未找到患者: {patient_name or '当前患者'}"
                 }
             
-            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            patient_result = self.emr_client.get_patient_record(patient_id)
             if not patient_result.get("success"):
                 return {
                     "success": False,
@@ -201,7 +201,7 @@ class EMRIntegration:
                     "error": f"未找到患者: {patient_name or '当前患者'}"
                 }
             
-            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            patient_result = self.emr_client.get_patient_record(patient_id)
             if not patient_result.get("success"):
                 return {
                     "success": False,
@@ -238,7 +238,7 @@ class EMRIntegration:
                     "error": f"未找到患者: {patient_name or '当前患者'}"
                 }
             
-            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            patient_result = self.emr_client.get_patient_record(patient_id)
             if not patient_result.get("success"):
                 return {
                     "success": False,
@@ -272,7 +272,7 @@ class EMRIntegration:
                     "error": "请提供症状列表"
                 }
             
-            result = call_mcp_tool("search_patients_by_symptoms", symptoms=symptoms)
+            result = self.emr_client.search_patients_by_symptoms(symptoms)
             return result
             
         except Exception as e:
@@ -285,7 +285,7 @@ class EMRIntegration:
     def get_emr_page_context(self, patient_id: str, page_type: str) -> Dict[str, Any]:
         """获取EMR页面上下文"""
         try:
-            result = call_mcp_tool("get_emr_page_context", patient_id=patient_id, page_type=page_type)
+            result = self.emr_client.get_emr_context(patient_id, page_type)
             return result
             
         except Exception as e:
@@ -299,7 +299,11 @@ class EMRIntegration:
         """根据患者姓名获取患者ID"""
         from src.utils.helpers import get_patient_id_by_name as helper_get_patient_id
         
-        available_patients = get_available_patients()
+        patients_result = self.emr_client.get_available_patients()
+        if not patients_result.get("success"):
+            return None
+        
+        available_patients = patients_result.get("patients", [])
         if not available_patients:
             return None
         

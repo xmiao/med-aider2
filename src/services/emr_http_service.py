@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 from pydantic import BaseModel
 
-from ..core.emr_server import MCPEMRServer
+from emr_sys.core.emr_server import MCPEMRServer
 
 logger = logging.getLogger(__name__)
 

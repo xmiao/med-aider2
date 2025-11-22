@@ -340,18 +340,21 @@ class ClinicalAgent:
             if simple_action_result:
                 return simple_action_result
             
-            # 2. 如果是第一次对话，自动导入EMR环境信息
+            # 2. 确保会话存在
+            self._ensure_session_exists(session_id)
+            
+            # 3. 如果是第一次对话，自动导入EMR环境信息
             if len(self.conversation_manager.conversation_memory[session_id]) == 0:
                 message = self.emr_service.enhance_message_with_emr_context(message, session_id)
             
-            # 3. 更新患者信息
+            # 4. 更新患者信息
             self.conversation_manager.update_patient_record(session_id, message)
             
-            # 4. 获取当前患者信息和思维链
+            # 5. 获取当前患者信息和思维链
             patient_info = self.conversation_manager.get_patient_info(session_id)
             reasoning_chain = self.conversation_manager.reasoning_chains[session_id]
             
-            # 5. 判断是否需要递归分析
+            # 6. 判断是否需要递归分析
             if use_recursive_analysis and self._requires_recursive_analysis(message):
                 return self._handle_recursive_analysis(message, session_id, patient_info, reasoning_chain)
             else:
@@ -742,6 +745,15 @@ class ClinicalAgent:
             logger.error(f"LLM流式请求失败: {str(e)}")
             yield {"type": "error", "content": f"流式请求失败: {str(e)}"}
 
+    def _ensure_session_exists(self, session_id: str):
+        """确保会话存在，如果不存在则创建"""
+        if session_id not in self.conversation_manager.conversation_memory:
+            self.conversation_manager.conversation_memory[session_id] = []
+        if session_id not in self.conversation_manager.patient_records:
+            self.conversation_manager.patient_records[session_id] = PatientRecord()
+        if session_id not in self.conversation_manager.reasoning_chains:
+            self.conversation_manager.reasoning_chains[session_id] = ReasoningChain()
+    
     def _get_timestamp(self) -> str:
         """获取当前时间戳"""
         from datetime import datetime

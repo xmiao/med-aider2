@@ -49,20 +49,105 @@ if grep -q "your_openai_api_key_here" .env; then
     exit 1
 fi
 
+# 函数：检查并杀死占用端口的进程
+kill_port_process() {
+    local port=$1
+    local service_name=$2
+    
+    echo "检查 $service_name 端口 $port 是否被占用..."
+    
+    # 查找占用端口的进程
+    local pid=$(lsof -ti:$port 2>/dev/null)
+    
+    if [ ! -z "$pid" ]; then
+        echo "端口 $port 被进程 $pid 占用，正在杀死进程..."
+        kill -9 $pid 2>/dev/null
+        sleep 2
+        
+        # 再次检查是否成功杀死
+        if lsof -ti:$port &>/dev/null; then
+            echo "警告: 无法杀死占用端口 $port 的进程，尝试使用其他端口"
+            return 1
+        else
+            echo "✅ 成功释放端口 $port"
+        fi
+    else
+        echo "✅ 端口 $port 可用"
+    fi
+    return 0
+}
+
 # 设置端口
-PORT=8000
+AIDER2_PORT=8000
+EMR_SYS_PORT=8001
 
-# 启动服务器
-echo ""
-echo "启动API服务器..."
-echo "服务器将在 http://localhost:$PORT 运行"
-echo "API文档: http://localhost:$PORT/docs"
-echo ""
-echo "在另一个终端中运行以下命令测试CLI:"
-echo "source $VENV_PATH/bin/activate && python -m src.cli --api-url http://localhost:$PORT interactive"
-echo ""
-echo "按 Ctrl+C 停止服务器"
+# 检查并释放端口
+kill_port_process $AIDER2_PORT "Med-Aider2"
+kill_port_process $EMR_SYS_PORT "EMR系统"
 
-# 设置环境变量并启动
-export PORT=$PORT
-python main.py
+echo ""
+echo "=========================================="
+echo "启动 Med-Aider2 系统..."
+echo "=========================================="
+
+# 启动 Med-Aider2 系统
+echo "启动 Med-Aider2 API 服务器 (端口: $AIDER2_PORT)..."
+export PORT=$AIDER2_PORT
+python main.py &
+
+# 等待服务器启动
+echo "等待 Med-Aider2 服务器启动..."
+sleep 5
+
+# 检查 Med-Aider2 服务器是否启动成功
+if curl -s http://localhost:$AIDER2_PORT/health > /dev/null; then
+    echo "✅ Med-Aider2 服务器启动成功: http://localhost:$AIDER2_PORT"
+else
+    echo "❌ Med-Aider2 服务器启动失败"
+    exit 1
+fi
+
+echo ""
+echo "=========================================="
+echo "启动 EMR 系统..."
+echo "=========================================="
+
+# 启动 EMR 系统
+echo "启动 EMR 系统 (端口: $EMR_SYS_PORT)..."
+cd emr_sys
+export PORT=$EMR_SYS_PORT
+python start_service.py &
+
+# 等待 EMR 系统启动
+echo "等待 EMR 系统启动..."
+sleep 5
+
+# 检查 EMR 系统是否启动成功
+if curl -s http://localhost:$EMR_SYS_PORT/health > /dev/null; then
+    echo "✅ EMR 系统启动成功: http://localhost:$EMR_SYS_PORT"
+else
+    echo "❌ EMR 系统启动失败"
+    exit 1
+fi
+
+cd ..
+
+echo ""
+echo "=========================================="
+echo "系统启动完成!"
+echo "=========================================="
+echo ""
+echo "✅ Med-Aider2 智能体系统: http://localhost:$AIDER2_PORT"
+echo "✅ EMR 电子病历系统: http://localhost:$EMR_SYS_PORT"
+echo ""
+echo "API文档:"
+echo "- Med-Aider2: http://localhost:$AIDER2_PORT/docs"
+echo "- EMR 系统: http://localhost:$EMR_SYS_PORT/docs"
+echo ""
+echo "测试CLI:"
+echo "source $VENV_PATH/bin/activate && python -m src.core.cli interactive"
+echo ""
+echo "按 Ctrl+C 停止所有服务"
+
+# 等待用户中断
+wait

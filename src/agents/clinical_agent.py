@@ -272,7 +272,7 @@ class InstructionHandler:
     def detect_and_execute_instruction(self, message: str, session_id: str) -> Optional[Dict[str, Any]]:
         """检测并执行简单指令"""
         message_lower = message.lower().strip()
-        
+
         for cmd_key, cmd_action in self.simple_commands.items():
             if cmd_key in message_lower:
                 return {
@@ -619,7 +619,10 @@ class ClinicalAgent:
         logger.info(f"处理流式会话 {session_id} 的临床推理: {message[:50]}...")
         
         try:
-            # 1. 检查是否是简单指令，如果是则直接执行
+            # 1. 确保会话存在
+            self._ensure_session_exists(session_id)
+            
+            # 2. 检查是否是简单指令，如果是则直接执行
             simple_action_result = self.instruction_handler.detect_and_execute_instruction(message, session_id)
             if simple_action_result:
                 # 对于简单指令，直接返回完整响应，不使用流式
@@ -629,26 +632,26 @@ class ClinicalAgent:
                 yield {"type": "end", "success": True}
                 return
             
-            # 2. 如果是第一次对话，自动导入EMR环境信息
+            # 3. 如果是第一次对话，自动导入EMR环境信息
             if len(self.conversation_manager.conversation_memory[session_id]) == 0:
                 message = self.emr_service.enhance_message_with_emr_context(message, session_id)
             
-            # 3. 更新患者信息
+            # 4. 更新患者信息
             self.conversation_manager.update_patient_record(session_id, message)
             
-            # 4. 获取当前患者信息
+            # 5. 获取当前患者信息
             patient_info = self.conversation_manager.get_patient_info(session_id)
             
-            # 5. 构建临床推理消息
+            # 6. 构建临床推理消息
             messages = self.conversation_manager.build_clinical_reasoning_messages(message, session_id, patient_info)
             
-            # 6. 发送开始事件
+            # 7. 发送开始事件
             yield {"type": "start", "session_id": session_id}
             
-            # 7. 发送思考事件
+            # 8. 发送思考事件
             yield {"type": "thinking", "content": "🧠 正在分析临床信息..."}
             
-            # 8. 使用真正的LLM流式输出
+            # 9. 使用真正的LLM流式输出
             full_response = ""
             async for chunk in self._stream_llm_response(messages):
                 if chunk.get("type") == "chunk":
@@ -658,10 +661,10 @@ class ClinicalAgent:
                 elif chunk.get("type") == "thinking":
                     yield {"type": "reasoning_chunk", "content": chunk.get("content", "")}
             
-            # 9. 更新会话记忆
+            # 10. 更新会话记忆
             self.conversation_manager.update_clinical_memory(session_id, message, full_response)
             
-            # 10. 发送结束事件
+            # 11. 发送结束事件
             yield {"type": "end", "success": True}
             
         except Exception as e:

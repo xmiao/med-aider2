@@ -19,7 +19,7 @@ def main():
     parser = argparse.ArgumentParser(description="启动EMR独立服务")
     parser.add_argument("--host", default="0.0.0.0", help="服务主机地址")
     parser.add_argument("--port", type=int, default=8001, help="服务端口")
-    parser.add_argument("--data-dir", default="emr_sys/data/patient_records", help="患者数据目录")
+    parser.add_argument("--data-dir", default="../emr_sys/data/patient_records", help="患者数据目录")
     
     args = parser.parse_args()
     

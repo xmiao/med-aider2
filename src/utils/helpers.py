@@ -4,7 +4,7 @@
 """
 
 from typing import Dict, List, Optional
-from src.mcp_tools import call_mcp_tool, get_available_patients
+from src.mcp.tools import call_mcp_tool, get_available_patients
 
 
 def format_lab_results(lab_results: Dict) -> str:

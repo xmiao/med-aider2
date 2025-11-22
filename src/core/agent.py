@@ -7,12 +7,14 @@ Med-Aider2 临床思维智能体核心模块
 """
 
 import logging
-from src.agent import (
+from src.agents.clinical.reasoning import (
     ClinicalReasoningAgent,
-    PatientRecord,
-    ReasoningChain,
-    RecursiveAnalysisAgent,
-    agent_instance,
+    agent_instance
+)
+from src.models.patient import PatientRecord
+from src.agents.clinical.chain import ReasoningChain
+from src.agents.clinical.analysis import RecursiveAnalysisAgent
+from src.utils.helpers import (
     # 辅助方法
     format_lab_results,
     format_lab_trends,

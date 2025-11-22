@@ -9,8 +9,8 @@ from datetime import datetime
 from collections import defaultdict
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
-from .patient_record import PatientRecord
-from .reasoning_chain import ReasoningChain
+from src.models.patient import PatientRecord
+from src.agents.clinical.chain import ReasoningChain
 
 logger = logging.getLogger(__name__)
 

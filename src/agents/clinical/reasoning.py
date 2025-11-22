@@ -21,19 +21,19 @@ from typing import Dict, Any, List, Optional, AsyncGenerator
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.config import config
+from src.core.config import config
 from src.optimizations import (
     cache_result, time_operation, async_executor, 
     optimize_patient_info_extraction, get_performance_summary
 )
 
-from .patient_record import PatientRecord
-from .reasoning_chain import ReasoningChain
-from .recursive_analysis import RecursiveAnalysisAgent
-from .instruction_handler import InstructionHandler
-from .conversation_manager import ConversationManager
-from .emr_integration import EMRIntegration
-from .helpers import *
+from src.models.patient import PatientRecord
+from .chain import ReasoningChain
+from .analysis import RecursiveAnalysisAgent
+from src.agents.integration.instruction import InstructionHandler
+from src.agents.conversation.manager import ConversationManager
+from src.agents.integration.emr import EMRIntegration
+from src.utils.helpers import *
 
 logger = logging.getLogger(__name__)
 

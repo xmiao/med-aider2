@@ -7,8 +7,8 @@ import os
 # 添加src目录到Python路径
 sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
 
-from src.api import app
-from src.config import config
+from src.core.api import app
+from src.core.config import config
 
 
 def main():
@@ -23,7 +23,7 @@ def main():
     # 导入并运行FastAPI应用
     import uvicorn
     uvicorn.run(
-        "src.api:app",
+        "src.core.api:app",
         host=config.HOST,
         port=config.PORT,
         reload=True

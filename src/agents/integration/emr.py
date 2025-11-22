@@ -5,7 +5,7 @@ EMR集成模块
 
 import logging
 from typing import Dict, Any, Optional
-from src.mcp_tools import call_mcp_tool, get_available_patients
+from src.mcp.tools import call_mcp_tool, get_available_patients
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +271,7 @@ class EMRIntegration:
     
     def _get_patient_id_by_name(self, patient_name: str = None) -> Optional[str]:
         """根据患者姓名获取患者ID"""
-        from .helpers import get_patient_id_by_name as helper_get_patient_id
+        from src.utils.helpers import get_patient_id_by_name as helper_get_patient_id
         
         available_patients = get_available_patients()
         if not available_patients:

@@ -19,8 +19,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 
-from src.agent import agent_instance
-from src.config import config
+from src.agents.clinical.reasoning import agent_instance
+from src.core.config import config
 
 
 # 配置日志

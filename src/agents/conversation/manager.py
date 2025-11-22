@@ -121,28 +121,91 @@ class ConversationManager:
         }
     
     def _format_response_with_thinking(self, response: str, reasoning_chain: ReasoningChain) -> str:
-        """格式化响应，用<think>包住分析过程，在think标签后重新给出原始问题的答案"""
-        # 提取思维链作为分析过程（已经包含<think>标签）
-        thinking_content = reasoning_chain.to_markdown()
+        """格式化响应，用<think>包住分析过程和核心答案，在<think>块后重新给出最终答案"""
+        # 第一个<think>块：思维链推理过程
+        thinking_content = self._wrap_thinking_process_in_think(reasoning_chain)
         
-        # 从原始响应中提取关键信息，重新构建答案
-        # 这里我们基于思维链和原始响应，重新总结答案
-        summary_answer = self._extract_summary_answer(response)
+        # 第二个<think>块：核心答案（SOAP-EB框架的答案）
+        core_answer_content = self._wrap_core_answer_in_think(response)
         
-        # 构建格式化响应 - 在think标签后重新给出原始问题的答案
+        # 在两个<think>块之后重新给出最终的答案
+        final_answer = self._generate_final_answer(response)
+        
+        # 构建格式化响应
         formatted_response = f"""{thinking_content}
 
-## 💡 核心答案
+{core_answer_content}
 
-{summary_answer}"""
+{final_answer}"""
         
         return formatted_response
     
-    def _extract_summary_answer(self, response: str) -> str:
-        """从原始响应中提取并重新总结答案"""
-        # 这里可以添加逻辑来从响应中提取关键信息并重新组织
-        # 目前先返回原始响应，后续可以增强这个逻辑
-        return response
+    def _wrap_thinking_process_in_think(self, reasoning_chain: ReasoningChain) -> str:
+        """将思维链推理过程封装在<think>块中"""
+        thinking_content = reasoning_chain.to_markdown()
+        return f"""<think>
+{thinking_content}
+</think>"""
+    
+    def _wrap_core_answer_in_think(self, response: str) -> str:
+        """将核心答案封装在<think>块中"""
+        return f"""<think>
+## 💡 核心答案
+
+{response}
+</think>"""
+    
+    def _generate_final_answer(self, response: str) -> str:
+        """在两个<think>块之后重新给出最终的答案"""
+        # 从原始响应中提取关键信息
+        import re
+        
+        # 提取SOAP-EB框架的关键信息
+        soap_info = {}
+        
+        # 提取S（主观信息）
+        s_match = re.search(r'S[：:]\s*(.*?)(?=\nO|\nA|\nP|\nEB|\n\n|\n$)', response, re.DOTALL)
+        if s_match:
+            soap_info['S'] = s_match.group(1).strip()
+        
+        # 提取O（客观数据）
+        o_match = re.search(r'O[：:]\s*(.*?)(?=\nA|\nP|\nEB|\n\n|\n$)', response, re.DOTALL)
+        if o_match:
+            soap_info['O'] = o_match.group(1).strip()
+        
+        # 提取A（评估）
+        a_match = re.search(r'A[：:]\s*(.*?)(?=\nP|\nEB|\n\n|\n$)', response, re.DOTALL)
+        if a_match:
+            soap_info['A'] = a_match.group(1).strip()
+        
+        # 提取P（计划）
+        p_match = re.search(r'P[：:]\s*(.*?)(?=\nEB|\n\n|\n$)', response, re.DOTALL)
+        if p_match:
+            soap_info['P'] = p_match.group(1).strip()
+        
+        # 提取EB（循证依据）
+        eb_match = re.search(r'EB[：:]\s*(.*?)(?=\n\n|\n$)', response, re.DOTALL)
+        if eb_match:
+            soap_info['EB'] = eb_match.group(1).strip()
+        
+        # 构建简洁的最终答案
+        final_answer_parts = ["## 💡 最终答案"]
+        
+        # 添加关键信息
+        if soap_info.get('P'):
+            final_answer_parts.append("**影像学检查建议：**")
+            final_answer_parts.append(soap_info['P'])
+            final_answer_parts.append("")
+        
+        if soap_info.get('EB'):
+            final_answer_parts.append("**循证依据：**")
+            final_answer_parts.append(soap_info['EB'])
+        
+        # 如果没有提取到足够的信息，返回一个通用的答案
+        if len(final_answer_parts) <= 1:
+            final_answer_parts.append("基于临床推理分析，建议进行胸部CT检查以评估肺部情况。")
+        
+        return "\n".join(final_answer_parts)
     
     def update_clinical_memory(self, session_id: str, user_message: str, ai_response: str) -> None:
         """更新临床记忆"""

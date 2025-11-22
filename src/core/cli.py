@@ -300,24 +300,52 @@ def interactive(ctx, stream):
                     # 处理包含<think>标签的响应
                     if '<think>' in response_text and '</think>' in response_text:
                         # 分离思考过程和最终回答
-                        think_start = response_text.find('<think>') + 7
-                        think_end = response_text.find('</think>')
-                        think_content = response_text[think_start:think_end].strip()
-                        final_response = response_text[think_end + 8:].strip()
+                        think_blocks = []
+                        start_pos = 0
                         
-                        # 显示思考过程
-                        console.print(Panel(
-                            Markdown(think_content),
-                            title="[bold yellow]🧠 思考过程[/bold yellow]",
-                            border_style="yellow"
-                        ))
+                        # 提取所有<think>块
+                        while True:
+                            think_start = response_text.find('<think>', start_pos)
+                            if think_start == -1:
+                                break
+                            think_end = response_text.find('</think>', think_start)
+                            if think_end == -1:
+                                break
+                            
+                            think_content = response_text[think_start + 7:think_end].strip()
+                            think_blocks.append(think_content)
+                            start_pos = think_end + 8
+                        
+                        # 提取最终答案（在最后一个</think>之后的内容）
+                        last_think_end = response_text.rfind('</think>')
+                        if last_think_end != -1:
+                            final_response = response_text[last_think_end + 8:].strip()
+                        else:
+                            final_response = ""
+                        
+                        # 显示思考过程（第一个think块）
+                        if len(think_blocks) > 0:
+                            console.print(Panel(
+                                Markdown(think_blocks[0]),
+                                title="[bold yellow]🧠 思考过程[/bold yellow]",
+                                border_style="yellow"
+                            ))
+                        
+                        # 显示核心答案（第二个think块）
+                        if len(think_blocks) > 1:
+                            console.print(Panel(
+                                Markdown(think_blocks[1]),
+                                title="[bold cyan]💡 核心答案[/bold cyan]",
+                                border_style="cyan"
+                            ))
                         
                         # 显示最终答案
-                        console.print(Panel(
-                            Markdown(final_response),
-                            title="[bold green]💡 核心答案[/bold green]",
-                            border_style="green"
-                        ))
+                        if final_response:
+                            console.print(Panel(
+                                Markdown(final_response),
+                                title="[bold green]💡 最终答案[/bold green]",
+                                border_style="green"
+                            ))
                     else:
                         # 如果没有<think>标签，直接显示响应
                         md = Markdown(response_text)

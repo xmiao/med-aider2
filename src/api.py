@@ -12,6 +12,7 @@ Med-Aider2 RESTful API 服务模块
 import logging
 import json
 import time
+import asyncio
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -228,13 +229,21 @@ async def stream_chat_with_agent(request: ChatRequest):
             if simple_action_result:
                 # 如果是简单指令，直接返回完整响应
                 response_text = simple_action_result.get('response', '')
-                for chunk in _chunk_text(response_text, chunk_size=50):
+                
+                # 发送指令识别成功事件
+                yield f"data: {json.dumps({'type': 'instruction', 'content': '✅ 识别到系统指令，正在执行...'})}\n\n"
+                
+                # 流式输出指令响应
+                for chunk in _chunk_text(response_text, chunk_size=30):
                     yield f"data: {json.dumps({'type': 'chunk', 'content': chunk})}\n\n"
+                    await asyncio.sleep(0.01)  # 小延迟让输出更流畅
+                
                 yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"
                 return
             
             # 对于复杂推理，模拟流式输出
             yield f"data: {json.dumps({'type': 'thinking', 'content': '🧠 正在分析临床信息...'})}\n\n"
+            await asyncio.sleep(0.5)  # 模拟思考时间
             
             # 获取完整响应
             result = agent_instance.chat(
@@ -248,14 +257,31 @@ async def stream_chat_with_agent(request: ChatRequest):
                 
                 # 先输出思维链部分
                 if "🧠 思维链推理过程" in response_text:
+                    yield f"data: {json.dumps({'type': 'reasoning', 'content': '🧠 思维链推理过程'})}\n\n"
+                    await asyncio.sleep(0.3)
+                    
                     thinking_part = response_text.split("🧠 思维链推理过程")[1].split("\n\n")[0]
-                    yield f"data: {json.dumps({'type': 'reasoning', 'content': '🧠 思维链推理过程' + thinking_part})}\n\n"
+                    for chunk in _chunk_text(thinking_part, chunk_size=20):
+                        yield f"data: {json.dumps({'type': 'reasoning_chunk', 'content': chunk})}\n\n"
+                        await asyncio.sleep(0.02)
+                    
+                    yield f"data: {json.dumps({'type': 'reasoning_end', 'content': '思维链推理完成'})}\n\n"
+                    await asyncio.sleep(0.2)
                 
                 # 然后输出主要响应内容
                 main_response = response_text.split("🧠 思维链推理过程")[-1] if "🧠 思维链推理过程" in response_text else response_text
                 
-                for chunk in _chunk_text(main_response, chunk_size=30):
+                # 发送主要响应开始信号
+                yield f"data: {json.dumps({'type': 'response_start', 'content': '📋 临床分析结果'})}\n\n"
+                await asyncio.sleep(0.2)
+                
+                # 逐字输出主要响应内容
+                for chunk in _chunk_text(main_response, chunk_size=1):
                     yield f"data: {json.dumps({'type': 'chunk', 'content': chunk})}\n\n"
+                    await asyncio.sleep(0.01)  # 减少延迟以获得更流畅的体验
+                
+                # 发送响应统计信息
+                yield f"data: {json.dumps({'type': 'stats', 'content': f'响应长度: {len(main_response)} 字符'})}\n\n"
                 
                 yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"
             else:
@@ -357,13 +383,13 @@ async def get_config():
     }
 
 
-def _chunk_text(text: str, chunk_size: int = 30) -> list:
+def _chunk_text(text: str, chunk_size: int = 1) -> list:
     """
-    将文本分割成小块，用于流式输出
+    将文本分割成逐字小块，用于真正的流式输出
     
     Args:
         text: 要分割的文本
-        chunk_size: 每个块的大小
+        chunk_size: 每个块的大小（设置为1实现逐字输出）
         
     Returns:
         文本块列表
@@ -373,7 +399,7 @@ def _chunk_text(text: str, chunk_size: int = 30) -> list:
         chunk = text[i:i + chunk_size]
         chunks.append(chunk)
         # 添加小延迟以模拟实时输出
-        time.sleep(0.05)
+        time.sleep(0.02)  # 减少延迟以获得更流畅的体验
     return chunks
 
 

@@ -5,6 +5,7 @@
 import click
 import requests
 import json
+import sys
 from typing import Optional
 from rich.console import Console
 from rich.panel import Panel
@@ -107,14 +108,29 @@ class MedAiderCLI:
                                 
                                 if event_type == 'start':
                                     console.print(f"[dim]会话开始: {event.get('session_id')}[/dim]")
+                                elif event_type == 'instruction':
+                                    console.print(f"[green]✅ {event.get('content')}[/green]")
                                 elif event_type == 'thinking':
                                     console.print(f"[yellow]🧠 {event.get('content')}[/yellow]")
                                 elif event_type == 'reasoning':
                                     console.print(f"[cyan]🔍 {event.get('content')}[/cyan]")
+                                elif event_type == 'reasoning_chunk':
+                                    content = event.get('content', '')
+                                    sys.stdout.write(content)
+                                    sys.stdout.flush()
+                                    full_response += content
+                                elif event_type == 'reasoning_end':
+                                    console.print(f"[cyan]✅ {event.get('content')}[/cyan]")
+                                elif event_type == 'response_start':
+                                    console.print(f"[green]📋 {event.get('content')}[/green]")
                                 elif event_type == 'chunk':
                                     content = event.get('content', '')
-                                    console.print(content, end='')
+                                    # 使用sys.stdout.write确保实时输出
+                                    sys.stdout.write(content)
+                                    sys.stdout.flush()
                                     full_response += content
+                                elif event_type == 'stats':
+                                    console.print(f"[dim]📊 {event.get('content')}[/dim]")
                                 elif event_type == 'error':
                                     console.print(f"[red]❌ 错误: {event.get('content')}[/red]")
                                     return False

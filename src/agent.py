@@ -140,8 +140,43 @@ class PatientRecord:
                         
         except Exception as e:
             logger.warning(f"LLM信息提取失败，使用后备方法: {str(e)}")
-            # 使用后备方法
-            self.update_from_text(text)
+            # 使用后备方法 - 避免递归调用
+            self._fallback_patient_info_extraction(text)
+    
+    def _fallback_patient_info_extraction(self, text: str) -> None:
+        """后备患者信息提取方法（当LLM提取失败时使用）"""
+        # 简单的关键词提取逻辑
+        import re
+        
+        # 提取年龄
+        age_match = re.search(r'(\d+)\s*岁', text)
+        if age_match:
+            self.demographics["age"] = int(age_match.group(1))
+        
+        # 提取性别
+        if '男' in text:
+            self.demographics["gender"] = "male"
+        elif '女' in text:
+            self.demographics["gender"] = "female"
+        
+        # 提取常见症状
+        common_symptoms = ["发热", "咳嗽", "头痛", "腹痛", "腹泻", "胸闷", "气短", "心悸", "乏力", "恶心"]
+        for symptom in common_symptoms:
+            if symptom in text and symptom not in self.symptoms:
+                self.symptoms.append(symptom)
+        
+        # 提取生命体征
+        bp_match = re.search(r'血压\s*(\d+/\d+)', text)
+        if bp_match:
+            self.vital_signs["blood_pressure"] = bp_match.group(1)
+        
+        hr_match = re.search(r'心率\s*(\d+)', text)
+        if hr_match:
+            self.vital_signs["heart_rate"] = hr_match.group(1)
+        
+        temp_match = re.search(r'体温\s*([\d.]+)', text)
+        if temp_match:
+            self.vital_signs["temperature"] = temp_match.group(1)
 
 
 class ReasoningChain:

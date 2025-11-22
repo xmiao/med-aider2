@@ -22,7 +22,7 @@ from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.core.config import config
-from src.optimizations import (
+from src.utils.optimizations import (
     cache_result, time_operation, async_executor, 
     optimize_patient_info_extraction, get_performance_summary
 )

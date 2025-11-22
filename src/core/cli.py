@@ -13,7 +13,7 @@ from rich.markdown import Markdown
 from rich.prompt import Prompt
 from rich import print as rprint
 
-from src.config import config
+from src.core.config import config
 
 
 console = Console()
@@ -52,8 +52,8 @@ class MedAiderCLI:
         
         # 如果没有找到可用的服务器
         print("❌ 错误: 未找到运行中的Med-Aider2服务器")
-        print("请先启动服务器: bash start_server.sh")
-        print("或手动指定服务器地址: python -m src.cli --api-url http://localhost:端口号 interactive")
+        print("请先启动服务器: python main.py")
+        print("或手动指定服务器地址: python -m src.core.cli --api-url http://localhost:端口号 interactive")
         raise SystemExit(1)
     
     def test_connection(self) -> bool:

@@ -8,7 +8,7 @@ import asyncio
 import httpx
 import json
 from typing import Dict, Any, List, Optional, AsyncGenerator
-from langchain_openai import ChatOpenAI
+from openai import AsyncOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.core.config import config
@@ -18,6 +18,7 @@ from src.utils.optimizations import (
 )
 from src.models.patient import PatientRecord
 from src.services.emr.emr_service import get_emr_service
+# from emr_sys.core.emr_server import get_emr_server
 from src.utils.helpers import *
 
 logger = logging.getLogger(__name__)
@@ -268,9 +269,12 @@ class InstructionHandler:
             "查看患者信息": "get_patient_info",
             "查看推理链": "get_reasoning_chain"
         }
+        self.emr_service = get_emr_service()
+
+    #     分析用户命令，使用 mcp 的机制，调用工具
     
     def detect_and_execute_instruction(self, message: str, session_id: str) -> Optional[Dict[str, Any]]:
-        """检测并执行简单指令"""
+        """检测并执行指令 - 使用MCP方式"""
         message_lower = message.lower().strip()
 
         for cmd_key, cmd_action in self.simple_commands.items():
@@ -425,7 +429,7 @@ class ClinicalAgent:
         return self.conversation_manager.build_enhanced_response(
             structured_response, session_id, patient_info, reasoning_chain
         )
-    
+
     def _integrate_recursive_results(self, analysis_result: Dict, execution_result: Dict, session_id: str) -> str:
         """整合递归分析结果"""
         # 构建综合响应
@@ -674,7 +678,7 @@ class ClinicalAgent:
 
     async def _stream_llm_response(self, messages: List) -> AsyncGenerator[Dict[str, Any], None]:
         """
-        真正的LLM流式响应生成器
+        真正的LLM流式响应生成器 - 使用 DeepSeek API
         
         Args:
             messages: 消息列表
@@ -683,10 +687,10 @@ class ClinicalAgent:
             流式响应事件
         """
         try:
-            # 使用httpx直接调用API实现真正的流式输出
+            # 使用 DeepSeek API 实现流式输出
             headers = {
                 "Content-Type": "application/json",
-                "Authorization": f"Bearer {config.OPENAI_API_KEY}"
+                "Authorization": f"Bearer {config.DEEPSEEK_API_KEY}"
             }
             
             # 构建请求体
@@ -706,17 +710,17 @@ class ClinicalAgent:
                 "stream": True
             }
             
-            # 发送流式请求
+            # 发送流式请求到 DeepSeek API
             async with httpx.AsyncClient(timeout=120.0) as client:
                 async with client.stream(
                     "POST",
-                    f"{config.OPENAI_BASE_URL}/chat/completions",
+                    f"{config.DEEPSEEK_BASE_URL}/chat/completions",
                     headers=headers,
                     json=request_body
                 ) as response:
                     if response.status_code != 200:
                         error_text = await response.aread()
-                        yield {"type": "error", "content": f"API请求失败: {response.status_code} - {error_text.decode()}"}
+                        yield {"type": "error", "content": f"DeepSeek API请求失败: {response.status_code} - {error_text.decode()}"}
                         return
                     
                     async for line in response.aiter_lines():
@@ -745,7 +749,7 @@ class ClinicalAgent:
                                 continue
                                 
         except Exception as e:
-            logger.error(f"LLM流式请求失败: {str(e)}")
+            logger.error(f"DeepSeek API流式请求失败: {str(e)}")
             yield {"type": "error", "content": f"流式请求失败: {str(e)}"}
 
     def _ensure_session_exists(self, session_id: str):

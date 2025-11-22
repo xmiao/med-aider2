@@ -189,7 +189,7 @@ class MedAiderCLI:
                 if reasoning_steps:
                     reasoning_steps[-1] += f"\n{line.strip()}"
         
-        # 构建总结性响应
+        # 构建简洁的总结性响应
         summary_parts = []
         
         # 1. 问题回顾
@@ -197,19 +197,57 @@ class MedAiderCLI:
         summary_parts.append(f"**原始问题**: {original_question}")
         summary_parts.append("")
         
-        # 2. 推理过程摘要
-        summary_parts.append("## 🧠 推理过程摘要")
+        # 2. 关键推理步骤摘要
+        summary_parts.append("## 🧠 关键推理步骤")
         if reasoning_steps:
-            for step in reasoning_steps[:4]:  # 只显示前4个关键步骤
-                summary_parts.append(step)
+            for i, step in enumerate(reasoning_steps[:3], 1):  # 只显示前3个关键步骤
+                # 提取步骤标题和关键内容
+                step_lines = step.split('\n')
+                if step_lines:
+                    summary_parts.append(f"**步骤 {i}**: {step_lines[0].replace('### 步骤', '').strip()}")
+                    if len(step_lines) > 1:
+                        # 提取关键信息（避免重复）
+                        key_info = step_lines[1].strip()
+                        if key_info and not key_info.startswith('*') and len(key_info) < 100:
+                            summary_parts.append(f"   - {key_info}")
                 summary_parts.append("")
         else:
-            summary_parts.append("基于临床推理框架进行分析...")
+            summary_parts.append("基于临床推理框架进行系统分析...")
             summary_parts.append("")
         
-        # 3. 核心答案
-        summary_parts.append("## 💡 核心答案")
-        summary_parts.append(final_response)
+        # 3. 核心建议（从最终答案中提取关键信息）
+        summary_parts.append("## 💡 核心建议")
+        
+        # 从最终答案中提取关键建议
+        final_lines = final_response.split('\n')
+        key_recommendations = []
+        
+        for line in final_lines:
+            line = line.strip()
+            if line and not line.startswith('#') and not line.startswith('*'):
+                # 提取关键建议（避免重复内容）
+                if "建议" in line or "检查" in line or "治疗" in line or "评估" in line:
+                    if len(line) < 150:  # 避免过长的行
+                        key_recommendations.append(line)
+        
+        if key_recommendations:
+            for rec in key_recommendations[:3]:  # 只显示前3个关键建议
+                summary_parts.append(f"• {rec}")
+        else:
+            # 如果无法提取，使用简化的最终答案
+            if len(final_response) > 200:
+                summary_parts.append(final_response[:200] + "...")
+            else:
+                summary_parts.append(final_response)
+        
+        summary_parts.append("")
+        
+        # 4. 下一步行动
+        summary_parts.append("## 🚀 下一步行动")
+        summary_parts.append("基于以上分析，建议：")
+        summary_parts.append("1. 执行推荐的影像学检查")
+        summary_parts.append("2. 完善相关实验室检查")
+        summary_parts.append("3. 根据检查结果制定进一步诊疗计划")
         
         return "\n".join(summary_parts)
 
@@ -297,63 +335,69 @@ def interactive(ctx, stream):
                     console.print(f"[dim]请求时间: {result.get('timestamp', '未知')}[/dim]")
                     console.print(f"[dim]会话ID: {result.get('session_id', '未知')}[/dim]")
                     
-                    # 处理包含<think>标签的响应
-                    if '<think>' in response_text and '</think>' in response_text:
-                        # 分离思考过程和最终回答
-                        think_blocks = []
-                        start_pos = 0
-                        
-                        # 提取所有<think>块
-                        while True:
-                            think_start = response_text.find('<think>', start_pos)
-                            if think_start == -1:
-                                break
-                            think_end = response_text.find('</think>', think_start)
-                            if think_end == -1:
-                                break
+                    # 处理智能体响应
+                    if response_text:
+                        # 检查响应是否包含多个思考块（基于观察到的输出格式）
+                        if "🧠 思考过程" in response_text and "💡 核心答案" in response_text and "💡 最终答案" in response_text:
+                            # 分离思考过程、核心答案和最终答案
+                            think_start = response_text.find("🧠 思考过程")
+                            core_start = response_text.find("💡 核心答案")
+                            final_start = response_text.find("💡 最终答案")
                             
-                            think_content = response_text[think_start + 7:think_end].strip()
-                            think_blocks.append(think_content)
-                            start_pos = think_end + 8
-                        
-                        # 提取最终答案（在最后一个</think>之后的内容）
-                        last_think_end = response_text.rfind('</think>')
-                        if last_think_end != -1:
-                            final_response = response_text[last_think_end + 8:].strip()
+                            if think_start != -1 and core_start != -1 and final_start != -1:
+                                # 提取思考过程
+                                thinking_process = response_text[think_start:core_start].strip()
+                                
+                                # 提取核心答案
+                                core_answer = response_text[core_start:final_start].strip()
+                                
+                                # 提取最终答案
+                                final_answer = response_text[final_start:].strip()
+                                
+                                # 显示思考过程
+                                console.print(Panel(
+                                    Markdown(thinking_process),
+                                    title="[bold yellow]🧠 思考过程[/bold yellow]",
+                                    border_style="yellow"
+                                ))
+                                
+                                # 显示核心答案
+                                console.print(Panel(
+                                    Markdown(core_answer),
+                                    title="[bold cyan]💡 核心答案[/bold cyan]",
+                                    border_style="cyan"
+                                ))
+                                
+                                # 显示最终答案
+                                console.print(Panel(
+                                    Markdown(final_answer),
+                                    title="[bold green]💡 最终答案[/bold green]",
+                                    border_style="green"
+                                ))
+                                
+                                # 生成并显示总结性响应
+                                summary_response = cli_instance._generate_summary_response(user_input, thinking_process, final_answer)
+                                console.print(Panel(
+                                    Markdown(summary_response),
+                                    title="[bold magenta]📋 总结答案[/bold magenta]",
+                                    border_style="magenta"
+                                ))
+                            else:
+                                # 如果无法正确分离，直接显示响应
+                                md = Markdown(response_text)
+                                console.print(Panel(
+                                    md,
+                                    title="[bold green]智能体[/bold green]",
+                                    border_style="green"
+                                ))
                         else:
-                            final_response = ""
-                        
-                        # 显示思考过程（第一个think块）
-                        if len(think_blocks) > 0:
+                            # 如果没有特定格式，直接显示响应
+                            md = Markdown(response_text)
                             console.print(Panel(
-                                Markdown(think_blocks[0]),
-                                title="[bold yellow]🧠 思考过程[/bold yellow]",
-                                border_style="yellow"
-                            ))
-                        
-                        # 显示核心答案（第二个think块）
-                        if len(think_blocks) > 1:
-                            console.print(Panel(
-                                Markdown(think_blocks[1]),
-                                title="[bold cyan]💡 核心答案[/bold cyan]",
-                                border_style="cyan"
-                            ))
-                        
-                        # 显示最终答案
-                        if final_response:
-                            console.print(Panel(
-                                Markdown(final_response),
-                                title="[bold green]💡 最终答案[/bold green]",
+                                md,
+                                title="[bold green]智能体[/bold green]",
                                 border_style="green"
                             ))
-                    else:
-                        # 如果没有<think>标签，直接显示响应
-                        md = Markdown(response_text)
-                        console.print(Panel(
-                            md,
-                            title="[bold green]智能体[/bold green]",
-                            border_style="green"
-                        ))
                     
                     # 显示响应统计
                     response_length = len(response_text)

@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from emr_sys.core.emr_server import MCPEMRServer
+from src.services.emr.emr_service import get_emr_service
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +97,7 @@ class EMRHTTPService:
         self.data_dir = data_dir
         self.host = host
         self.port = port
-        self.emr_server = MCPEMRServer(data_dir=data_dir)
+        self.emr_service = get_emr_service()
         self.app = self._create_app()
     
     def _create_app(self) -> FastAPI:
@@ -144,7 +144,7 @@ class EMRHTTPService:
             return HealthResponse(
                 status="healthy",
                 version="1.0.0",
-                patient_count=len(self.emr_server.patient_records),
+                patient_count=len(self.emr_service.patient_records),
                 timestamp=datetime.now().isoformat()
             )
         
@@ -152,7 +152,7 @@ class EMRHTTPService:
         async def get_available_patients():
             """获取可用患者列表"""
             try:
-                patients = self.emr_server.get_available_patients()
+                patients = self.emr_service.get_available_patients()
                 return PatientListResponse(
                     success=True,
                     patients=patients,
@@ -167,7 +167,7 @@ class EMRHTTPService:
         async def get_patient_record(patient_id: str):
             """获取患者完整病历"""
             try:
-                result = self.emr_server.get_patient_record(patient_id)
+                result = self.emr_service.get_patient_record(patient_id)
                 if not result.get("success"):
                     raise HTTPException(status_code=404, detail=result.get("error"))
                 
@@ -188,7 +188,7 @@ class EMRHTTPService:
         async def get_emr_context(patient_id: str, page_type: str = "overview"):
             """获取EMR页面上下文"""
             try:
-                result = self.emr_server.get_emr_page_context(patient_id, page_type)
+                result = self.emr_service.get_emr_page_context(patient_id, page_type)
                 if not result.get("success"):
                     raise HTTPException(status_code=404, detail=result.get("error"))
                 
@@ -210,7 +210,7 @@ class EMRHTTPService:
         async def search_patients_by_symptoms(request: SearchPatientsRequest):
             """根据症状搜索患者"""
             try:
-                result = self.emr_server.search_patients_by_symptoms(request.symptoms)
+                result = self.emr_service.search_patients_by_symptoms(request.symptoms)
                 return SearchPatientsResponse(
                     success=True,
                     search_symptoms=result["search_symptoms"],
@@ -226,7 +226,7 @@ class EMRHTTPService:
         async def get_medical_history(patient_id: str):
             """获取患者病史"""
             try:
-                result = self.emr_server.get_medical_history(patient_id)
+                result = self.emr_service.get_medical_history(patient_id)
                 if not result.get("success"):
                     raise HTTPException(status_code=404, detail=result.get("error"))
                 
@@ -247,7 +247,7 @@ class EMRHTTPService:
         async def get_treatment_plan(patient_id: str):
             """获取患者治疗计划"""
             try:
-                result = self.emr_server.get_treatment_plan(patient_id)
+                result = self.emr_service.get_treatment_plan(patient_id)
                 if not result.get("success"):
                     raise HTTPException(status_code=404, detail=result.get("error"))
                 

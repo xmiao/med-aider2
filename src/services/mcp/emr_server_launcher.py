@@ -15,22 +15,19 @@ from typing import Dict, Any, Optional
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from .core.emr_server import run_mcp_server, test_mcp_server
+from src.services.emr.emr_service import get_emr_service
 
 logger = logging.getLogger(__name__)
 
+# pat data should be loaded from a url.
 
 class MCPEMRServerLauncher:
     """MCP EMR服务器启动器"""
     
-    def __init__(self, data_dir: str = "emr_sys/data/patient_records"):
+    def __init__(self):
         """
         初始化MCP服务器启动器
-        
-        Args:
-            data_dir: 患者数据目录
         """
-        self.data_dir = data_dir
         self.server_process = None
     
     async def start_server(self) -> bool:
@@ -38,14 +35,10 @@ class MCPEMRServerLauncher:
         try:
             logger.info("🚀 启动EMR MCP服务器...")
             
-            # 检查数据目录
-            if not os.path.exists(self.data_dir):
-                logger.warning(f"数据目录不存在: {self.data_dir}")
-                logger.info(f"创建数据目录: {self.data_dir}")
-                os.makedirs(self.data_dir, exist_ok=True)
-            
-            # 运行MCP服务器
-            await run_mcp_server()
+
+            # 通过API调用启动EMR服务
+            emr_service = get_emr_service()
+            logger.info(f"✅ EMR服务已启动，加载了 {len(emr_service.patient_records)} 个患者记录")
             return True
             
         except Exception as e:
@@ -56,8 +49,12 @@ class MCPEMRServerLauncher:
         """测试MCP服务器功能"""
         try:
             logger.info("🧪 测试EMR MCP服务器功能...")
-            test_mcp_server()
-            logger.info("✅ MCP服务器测试通过")
+            
+            # 测试EMR服务功能
+            emr_service = get_emr_service()
+            patients = emr_service.get_available_patients()
+            
+            logger.info(f"✅ MCP服务器测试通过，可用患者: {len(patients)}")
             return True
         except Exception as e:
             logger.error(f"MCP服务器测试失败: {str(e)}")

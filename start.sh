@@ -34,21 +34,6 @@ else
     echo "依赖已安装"
 fi
 
-# 检查环境变量
-if [ ! -f ".env" ]; then
-    echo "创建环境变量文件..."
-    cp .env.example .env
-    echo "请编辑 .env 文件并设置您的 OPENAI_API_KEY"
-    exit 1
-fi
-
-# 检查API密钥
-if grep -q "your_openai_api_key_here" .env; then
-    echo "警告: 请编辑 .env 文件并设置您的 OPENAI_API_KEY"
-    echo "然后重新运行此脚本"
-    exit 1
-fi
-
 # 函数：检查并杀死占用端口的进程
 kill_port_process() {
     local port=$1
@@ -77,6 +62,30 @@ kill_port_process() {
     return 0
 }
 
+# 函数：检查服务健康状态
+check_service_health() {
+    local port=$1
+    local service_name=$2
+    local max_attempts=10
+    local attempt=1
+    
+    echo "检查 $service_name 健康状态..."
+    
+    while [ $attempt -le $max_attempts ]; do
+        if curl -s http://localhost:$port/health > /dev/null; then
+            echo "✅ $service_name 健康检查通过"
+            return 0
+        fi
+        
+        echo "等待 $service_name 启动... ($attempt/$max_attempts)"
+        sleep 2
+        attempt=$((attempt + 1))
+    done
+    
+    echo "❌ $service_name 健康检查失败"
+    return 1
+}
+
 # 设置端口
 AIDER2_PORT=8000
 EMR_SYS_PORT=8001
@@ -97,10 +106,10 @@ python main.py &
 
 # 等待服务器启动
 echo "等待 Med-Aider2 服务器启动..."
-sleep 5
+sleep 3
 
 # 检查 Med-Aider2 服务器是否启动成功
-if curl -s http://localhost:$AIDER2_PORT/health > /dev/null; then
+if check_service_health $AIDER2_PORT "Med-Aider2"; then
     echo "✅ Med-Aider2 服务器启动成功: http://localhost:$AIDER2_PORT"
 else
     echo "❌ Med-Aider2 服务器启动失败"
@@ -120,10 +129,10 @@ python start_service.py &
 
 # 等待 EMR 系统启动
 echo "等待 EMR 系统启动..."
-sleep 5
+sleep 3
 
 # 检查 EMR 系统是否启动成功
-if curl -s http://localhost:$EMR_SYS_PORT/health > /dev/null; then
+if check_service_health $EMR_SYS_PORT "EMR系统"; then
     echo "✅ EMR 系统启动成功: http://localhost:$EMR_SYS_PORT"
 else
     echo "❌ EMR 系统启动失败"

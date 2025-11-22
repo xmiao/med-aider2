@@ -25,9 +25,7 @@ class Config:
     
     # MCP配置
     MCP_SERVER_COMMAND: str = os.getenv("MCP_SERVER_COMMAND", "python")
-    MCP_SERVER_ARGS: str = os.getenv("MCP_SERVER_ARGS",
-
-                                     "emr_sys/core/emr_server.py --mcp-mode") <-- 应该是 api 调用 emr_sys 而不是 代码调用。
+    MCP_SERVER_ARGS: str = os.getenv("MCP_SERVER_ARGS", "")
     
     # 智能体配置
     SYSTEM_PROMPT: str = """你是一个专业的医疗助手智能体，具备临床思维和推理能力。你的职责是：

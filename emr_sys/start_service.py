@@ -39,7 +39,14 @@ def main():
     print(f"🚀 启动EMR独立服务...")
     print(f"📊 数据目录: {args.data_dir}")
     print(f"🌐 服务地址: http://{args.host}:{args.port}")
-    print(f"👥 加载患者数: {len(service.emr_server.patient_records)}")
+    
+    # 通过健康检查获取患者数量
+    try:
+        health_response = service.emr_service.health_check()
+        patient_count = health_response.get('patient_count', 0)
+        print(f"👥 加载患者数: {patient_count}")
+    except Exception as e:
+        print(f"👥 加载患者数: 未知 (健康检查失败: {str(e)})")
     
     service.run_sync()
 

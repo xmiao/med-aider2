@@ -570,9 +570,9 @@ class DeepSeekMCPClient:
         """
         try:
             # 首先检查是否是简单的临床问题，不需要工具调用
-            if use_clinical_reasoning and self._is_pure_clinical_question(user_query):
-                logger.info("🏥 检测到纯临床问题，使用临床智能体处理...")
-                return await self._handle_clinical_question(user_query, session_id)
+            # if use_clinical_reasoning and self._is_pure_clinical_question(user_query):
+            #     logger.info("🏥 检测到纯临床问题，使用临床智能体处理...")
+            #     return await self._handle_clinical_question(user_query, session_id)
             
             # 根据配置选择使用哪种模式
             if self.use_http_api:

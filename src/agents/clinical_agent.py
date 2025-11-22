@@ -10,6 +10,7 @@ import json
 from typing import Dict, Any, List, Optional, AsyncGenerator
 from openai import AsyncOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
 
 from src.core.config import config
 from src.utils.optimizations import (
@@ -320,8 +321,8 @@ class ClinicalAgent:
             model=config.AGENT_MODEL,
             temperature=config.AGENT_TEMPERATURE,
             max_tokens=config.MAX_TOKENS,
-            openai_api_key=config.OPENAI_API_KEY,
-            base_url=config.OPENAI_BASE_URL
+            openai_api_key=config.DEEPSEEK_API_KEY,
+            base_url=config.DEEPSEEK_BASE_URL
         )
     
     def chat(self, message: str, session_id: str = "default", use_recursive_analysis: bool = True) -> Dict[str, Any]:

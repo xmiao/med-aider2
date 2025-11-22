@@ -15,11 +15,12 @@ import logging
 import json
 import re
 import asyncio
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, AsyncGenerator
 from datetime import datetime
 from collections import defaultdict
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
+import httpx
 
 from src.config import config
 from src.optimizations import (
@@ -1050,6 +1051,147 @@ class ClinicalReasoningAgent:
                 "result": "异步通用工具调用结果",
                 "note": "需要实际MCP工具集成"
             }
+
+    async def stream_chat(self, message: str, session_id: str = "default") -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        流式与智能体进行临床推理对话
+        
+        Args:
+            message: 用户输入的消息内容
+            session_id: 会话标识符
+            
+        Yields:
+            流式响应事件
+        """
+        logger.info(f"处理流式会话 {session_id} 的临床推理: {message[:50]}...")
+        
+        try:
+            # 1. 检查是否是简单指令，如果是则直接执行
+            simple_action_result = self._handle_simple_actions(message, session_id)
+            if simple_action_result:
+                # 对于简单指令，直接返回完整响应，不使用流式
+                yield {"type": "start", "session_id": session_id}
+                yield {"type": "instruction", "content": "✅ 识别到系统指令，正在执行..."}
+                yield {"type": "chunk", "content": simple_action_result.get("response", "")}
+                yield {"type": "end", "success": True}
+                return
+            
+            # 2. 如果是第一次对话，自动导入EMR环境信息
+            if len(self.conversation_memory[session_id]) == 0:
+                message = self._enhance_message_with_emr_context(message, session_id)
+            
+            # 3. 更新患者信息
+            self._update_patient_record(session_id, message)
+            
+            # 4. 获取当前患者信息
+            patient_info = self.patient_records[session_id].to_dict()
+            
+            # 5. 构建临床推理消息
+            messages = self._build_clinical_reasoning_messages(message, session_id, patient_info)
+            
+            # 6. 发送开始事件
+            yield {"type": "start", "session_id": session_id}
+            
+            # 7. 发送思考事件
+            yield {"type": "thinking", "content": "🧠 正在分析临床信息..."}
+            
+            # 8. 使用真正的LLM流式输出
+            full_response = ""
+            async for chunk in self._stream_llm_response(messages):
+                if chunk.get("type") == "chunk":
+                    content = chunk.get("content", "")
+                    full_response += content
+                    yield {"type": "chunk", "content": content}
+                elif chunk.get("type") == "thinking":
+                    yield {"type": "reasoning_chunk", "content": chunk.get("content", "")}
+            
+            # 9. 更新会话记忆
+            self._update_clinical_memory(session_id, message, full_response)
+            
+            # 10. 发送结束事件
+            yield {"type": "end", "success": True}
+            
+        except Exception as e:
+            logger.error(f"流式临床推理处理失败: {str(e)}")
+            yield {"type": "error", "content": f"处理失败: {str(e)}"}
+            yield {"type": "end", "success": False}
+
+    async def _stream_llm_response(self, messages: List) -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        真正的LLM流式响应生成器
+        
+        Args:
+            messages: 消息列表
+            
+        Yields:
+            流式响应事件
+        """
+        try:
+            # 使用httpx直接调用API实现真正的流式输出
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {config.OPENAI_API_KEY}"
+            }
+            
+            # 构建请求体
+            request_body = {
+                "model": config.AGENT_MODEL,
+                "messages": [
+                    {
+                        "role": "system" if isinstance(msg, SystemMessage) else 
+                               "user" if isinstance(msg, HumanMessage) else 
+                               "assistant",
+                        "content": msg.content
+                    }
+                    for msg in messages
+                ],
+                "temperature": config.AGENT_TEMPERATURE,
+                "max_tokens": config.MAX_TOKENS,
+                "stream": True
+            }
+            
+            # 发送流式请求
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                async with client.stream(
+                    "POST",
+                    f"{config.OPENAI_BASE_URL}/chat/completions",
+                    headers=headers,
+                    json=request_body
+                ) as response:
+                    if response.status_code != 200:
+                        error_text = await response.aread()
+                        yield {"type": "error", "content": f"API请求失败: {response.status_code} - {error_text.decode()}"}
+                        return
+                    
+                    async for line in response.aiter_lines():
+                        line = line.strip()
+                        if line.startswith("data: "):
+                            data = line[6:]  # 移除 'data: ' 前缀
+                            
+                            if data == "[DONE]":
+                                break
+                            
+                            try:
+                                chunk_data = json.loads(data)
+                                choices = chunk_data.get("choices", [])
+                                if choices:
+                                    choice = choices[0]
+                                    delta = choice.get("delta", {})
+                                    
+                                    if "content" in delta:
+                                        content = delta["content"]
+                                        yield {"type": "chunk", "content": content}
+                                    
+                                    if choice.get("finish_reason") == "stop":
+                                        break
+                                        
+                            except json.JSONDecodeError:
+                                continue
+                                
+        except Exception as e:
+            logger.error(f"LLM流式请求失败: {str(e)}")
+            yield {"type": "error", "content": f"流式请求失败: {str(e)}"}
+
     
     def _enhance_message_with_emr_context(self, message: str, session_id: str) -> str:
         """

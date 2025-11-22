@@ -208,7 +208,7 @@ async def stream_chat_with_agent(request: ChatRequest):
     """
     流式与临床思维智能体对话
     
-    实时流式输出智能体的响应内容，提供更好的用户体验。
+    使用真正的LLM流式输出，提供逐字逐句的实时响应体验。
     
     Args:
         request: 包含消息内容和会话ID的请求
@@ -219,74 +219,11 @@ async def stream_chat_with_agent(request: ChatRequest):
     logger.info(f"处理流式聊天请求 - 会话: {request.session_id}")
     
     async def generate_stream():
-        """生成流式响应"""
+        """生成真正的流式响应"""
         try:
-            # 首先发送开始信号
-            yield f"data: {json.dumps({'type': 'start', 'session_id': request.session_id})}\n\n"
-            
-            # 处理简单指令（快速响应）
-            simple_action_result = agent_instance._handle_simple_actions(request.message, request.session_id)
-            if simple_action_result:
-                # 如果是简单指令，直接返回完整响应
-                response_text = simple_action_result.get('response', '')
-                
-                # 发送指令识别成功事件
-                yield f"data: {json.dumps({'type': 'instruction', 'content': '✅ 识别到系统指令，正在执行...'})}\n\n"
-                
-                # 流式输出指令响应
-                for chunk in _chunk_text(response_text, chunk_size=30):
-                    yield f"data: {json.dumps({'type': 'chunk', 'content': chunk})}\n\n"
-                    await asyncio.sleep(0.01)  # 小延迟让输出更流畅
-                
-                yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"
-                return
-            
-            # 对于复杂推理，模拟流式输出
-            yield f"data: {json.dumps({'type': 'thinking', 'content': '🧠 正在分析临床信息...'})}\n\n"
-            await asyncio.sleep(0.5)  # 模拟思考时间
-            
-            # 获取完整响应
-            result = agent_instance.chat(
-                message=request.message,
-                session_id=request.session_id
-            )
-            
-            if result["success"]:
-                # 流式输出响应内容
-                response_text = result["response"]
-                
-                # 先输出思维链部分
-                if "🧠 思维链推理过程" in response_text:
-                    yield f"data: {json.dumps({'type': 'reasoning', 'content': '🧠 思维链推理过程'})}\n\n"
-                    await asyncio.sleep(0.3)
-                    
-                    thinking_part = response_text.split("🧠 思维链推理过程")[1].split("\n\n")[0]
-                    for chunk in _chunk_text(thinking_part, chunk_size=20):
-                        yield f"data: {json.dumps({'type': 'reasoning_chunk', 'content': chunk})}\n\n"
-                        await asyncio.sleep(0.02)
-                    
-                    yield f"data: {json.dumps({'type': 'reasoning_end', 'content': '思维链推理完成'})}\n\n"
-                    await asyncio.sleep(0.2)
-                
-                # 然后输出主要响应内容
-                main_response = response_text.split("🧠 思维链推理过程")[-1] if "🧠 思维链推理过程" in response_text else response_text
-                
-                # 发送主要响应开始信号
-                yield f"data: {json.dumps({'type': 'response_start', 'content': '📋 临床分析结果'})}\n\n"
-                await asyncio.sleep(0.2)
-                
-                # 逐字输出主要响应内容
-                for chunk in _chunk_text(main_response, chunk_size=1):
-                    yield f"data: {json.dumps({'type': 'chunk', 'content': chunk})}\n\n"
-                    await asyncio.sleep(0.01)  # 减少延迟以获得更流畅的体验
-                
-                # 发送响应统计信息
-                yield f"data: {json.dumps({'type': 'stats', 'content': f'响应长度: {len(main_response)} 字符'})}\n\n"
-                
-                yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"
-            else:
-                yield f"data: {json.dumps({'type': 'error', 'content': result['error']})}\n\n"
-                yield f"data: {json.dumps({'type': 'end', 'success': False})}\n\n"
+            # 使用agent的流式聊天方法
+            async for event in agent_instance.stream_chat(request.message, request.session_id):
+                yield f"data: {json.dumps(event)}\n\n"
                 
         except Exception as e:
             logger.error(f"流式聊天处理失败: {str(e)}")
@@ -383,24 +320,6 @@ async def get_config():
     }
 
 
-def _chunk_text(text: str, chunk_size: int = 1) -> list:
-    """
-    将文本分割成逐字小块，用于真正的流式输出
-    
-    Args:
-        text: 要分割的文本
-        chunk_size: 每个块的大小（设置为1实现逐字输出）
-        
-    Returns:
-        文本块列表
-    """
-    chunks = []
-    for i in range(0, len(text), chunk_size):
-        chunk = text[i:i + chunk_size]
-        chunks.append(chunk)
-        # 添加小延迟以模拟实时输出
-        time.sleep(0.02)  # 减少延迟以获得更流畅的体验
-    return chunks
 
 
 # ==================== 应用启动 ====================

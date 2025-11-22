@@ -136,7 +136,7 @@ class MedAiderCLI:
                                     return False
                                 elif event_type == 'end':
                                     success = event.get('success', False)
-                                    if success:
+                                    if success and len(full_response) > 0:
                                         console.print(f"\n[green]✅ 响应完成 (总长度: {len(full_response)} 字符)[/green]")
                                         return True
                                     else:

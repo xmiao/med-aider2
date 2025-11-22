@@ -510,26 +510,3 @@ def test_mcp_server():
     print(f"✅ EMR服务器初始化成功，加载了 {len(emr_server.patient_records)} 个患者记录")
     
     # 测试获取患者记录
-    result = emr_server.get_patient_record("P001")
-    if result.get("success"):
-        record = result["record"]
-        print(f"✅ 成功获取患者记录: {record['name']} ({record['age']}岁)")
-    else:
-        print(f"❌ 获取失败: {result.get('error')}")
-    
-    # 测试症状搜索
-    result = emr_server.search_patients_by_symptoms(["发热"])
-    if result.get("success"):
-        print(f"✅ 症状搜索成功，找到 {result['total_matches']} 个匹配患者")
-    else:
-        print(f"❌ 搜索失败: {result.get('error')}")
-    
-    print("🎉 MCP服务器测试完成！")
-
-
-if __name__ == "__main__":
-    # 运行测试
-    test_mcp_server()
-    
-    # 如果用户想要运行真正的MCP服务器，可以取消注释下面的代码
-    # asyncio.run(run_mcp_server())

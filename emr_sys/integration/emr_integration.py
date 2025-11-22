@@ -1,20 +1,40 @@
 """
 EMR集成模块
 负责与EMR系统的交互和上下文增强
+
+提供标准化的EMR系统对接接口，支持：
+- 患者数据查询
+- EMR页面上下文获取  
+- 自动上下文增强
+- 错误处理和重试机制
 """
 
 import logging
-from typing import Dict, Any, Optional
-from src.mcp.tools import call_mcp_tool, get_available_patients
+import time
+from typing import Dict, Any, Optional, List
+from ..core.emr_tools import call_mcp_tool, get_available_patients
 
 logger = logging.getLogger(__name__)
 
 
 class EMRIntegration:
-    """EMR集成管理器"""
+    """EMR集成管理器
     
-    def __init__(self):
-        pass
+    提供与第三方EMR系统对接的标准接口，支持患者数据查询、
+    EMR页面上下文获取、自动上下文增强等功能。
+    """
+    
+    def __init__(self, max_retries: int = 3, retry_delay: float = 1.0):
+        """
+        初始化EMR集成管理器
+        
+        Args:
+            max_retries: 最大重试次数
+            retry_delay: 重试延迟时间（秒）
+        """
+        self.max_retries = max_retries
+        self.retry_delay = retry_delay
+        self._session_cache = {}  # 会话缓存
     
     def enhance_message_with_emr_context(self, message: str, session_id: str) -> str:
         """

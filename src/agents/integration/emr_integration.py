@@ -12,7 +12,7 @@ EMR集成模块
 import logging
 import time
 from typing import Dict, Any, Optional, List
-from ..core.emr_tools import call_mcp_tool, get_available_patients
+from src.services.emr_client import get_emr_client
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ class EMRIntegration:
         self.max_retries = max_retries
         self.retry_delay = retry_delay
         self._session_cache = {}  # 会话缓存
+        self.emr_client = get_emr_client()
     
     def enhance_message_with_emr_context(self, message: str, session_id: str) -> str:
         """
@@ -51,7 +52,12 @@ class EMRIntegration:
         
         try:
             # 1. 获取可用患者列表
-            available_patients = get_available_patients()
+            patients_result = self.emr_client.get_available_patients()
+            if not patients_result.get("success"):
+                logger.warning(f"获取患者列表失败: {patients_result.get('error')}")
+                return message
+            
+            available_patients = patients_result.get("patients", [])
             if not available_patients:
                 logger.warning("没有可用的患者记录")
                 return message
@@ -60,7 +66,7 @@ class EMRIntegration:
             default_patient_id = available_patients[0]
             
             # 3. 获取患者记录
-            patient_result = call_mcp_tool("get_patient_record", patient_id=default_patient_id)
+            patient_result = self.emr_client.get_patient_record(default_patient_id)
             if not patient_result.get("success"):
                 logger.warning(f"获取患者记录失败: {patient_result.get('error')}")
                 return message
@@ -68,7 +74,7 @@ class EMRIntegration:
             patient_record = patient_result["record"]
             
             # 4. 获取EMR页面上下文
-            emr_context_result = call_mcp_tool("get_emr_page_context", patient_id=default_patient_id, page_type="overview")
+            emr_context_result = self.emr_client.get_emr_context(default_patient_id, "overview")
             emr_context = emr_context_result.get("context", {}) if emr_context_result.get("success") else {}
             
             # 5. 构建增强的消息
@@ -95,7 +101,7 @@ class EMRIntegration:
 ### 📊 系统状态：
 - **可用患者总数**: {len(available_patients)}
 - **当前会话**: {session_id}
-- **数据来源**: 本地EMR数据库
+- **数据来源**: 独立EMR服务
 
 ---
 
@@ -122,8 +128,8 @@ class EMRIntegration:
                 }
             
             # 获取实验室结果
-            emr_context = call_mcp_tool("get_emr_page_context", patient_id=patient_id, page_type="labs")
-            patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+            emr_context = self.emr_client.get_emr_context(patient_id, "labs")
+            patient_result = self.emr_client.get_patient_record(patient_id)
             
             if not patient_result.get("success"):
                 return {

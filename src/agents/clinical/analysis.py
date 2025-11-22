@@ -10,7 +10,7 @@ import asyncio
 from typing import Dict, Any, List, Optional
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from src.mcp.tools import call_mcp_tool, get_available_patients
+from src.mcp_tools import call_mcp_tool, get_available_patients
 
 logger = logging.getLogger(__name__)
 

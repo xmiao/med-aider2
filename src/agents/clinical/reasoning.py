@@ -32,7 +32,7 @@ from .chain import ReasoningChain
 from .analysis import RecursiveAnalysisAgent
 from src.agents.integration.instruction import InstructionHandler
 from src.agents.conversation.manager import ConversationManager
-from src.agents.integration.emr import EMRIntegration
+from src.services.emr.emr_service import get_emr_service
 from src.utils.helpers import *
 
 logger = logging.getLogger(__name__)
@@ -67,7 +67,7 @@ class ClinicalReasoningAgent:
         # 初始化模块
         self.conversation_manager = ConversationManager()
         self.instruction_handler = InstructionHandler(self.llm)
-        self.emr_integration = EMRIntegration()
+        self.emr_service = get_emr_service()
         self.recursive_agent = RecursiveAnalysisAgent(self)
         
         logger.info("临床推理智能体初始化完成")
@@ -104,7 +104,7 @@ class ClinicalReasoningAgent:
             
             # 2. 如果是第一次对话，自动导入EMR环境信息
             if len(self.conversation_manager.conversation_memory[session_id]) == 0:
-                message = self.emr_integration.enhance_message_with_emr_context(message, session_id)
+                message = self.emr_service.enhance_message_with_emr_context(message, session_id)
             
             # 3. 更新患者信息
             self.conversation_manager.update_patient_record(session_id, message)
@@ -419,7 +419,7 @@ class ClinicalReasoningAgent:
             
             # 2. 如果是第一次对话，自动导入EMR环境信息
             if len(self.conversation_manager.conversation_memory[session_id]) == 0:
-                message = self.emr_integration.enhance_message_with_emr_context(message, session_id)
+                message = self.emr_service.enhance_message_with_emr_context(message, session_id)
             
             # 3. 更新患者信息
             self.conversation_manager.update_patient_record(session_id, message)

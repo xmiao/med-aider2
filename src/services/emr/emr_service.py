@@ -1,41 +1,207 @@
 """
-EMR集成模块
-负责与EMR系统的交互和上下文增强
-
-提供标准化的EMR系统对接接口，支持：
-- 患者数据查询
-- EMR页面上下文获取  
-- 自动上下文增强
-- 错误处理和重试机制
+统一的EMR服务实现
+整合原有的EMR客户端和集成服务功能
 """
 
+import json
 import logging
-import time
-from typing import Dict, Any, Optional, List
-from src.services.emr_client import get_emr_client
+import requests
+import os
+from typing import Dict, Any, List, Optional
+from urllib.parse import urljoin
+
+from src.interfaces.emr import EMRInterface, EMRIntegrationInterface
+from src.utils.helpers import get_patient_id_by_name
 
 logger = logging.getLogger(__name__)
 
 
-class EMRIntegration:
-    """EMR集成管理器
+class EMRService(EMRInterface, EMRIntegrationInterface):
+    """统一的EMR服务实现"""
     
-    提供与第三方EMR系统对接的标准接口，支持患者数据查询、
-    EMR页面上下文获取、自动上下文增强等功能。
-    """
-    
-    def __init__(self, max_retries: int = 3, retry_delay: float = 1.0):
+    def __init__(self, base_url: str = None, timeout: int = 30, max_retries: int = 3, retry_delay: float = 1.0):
         """
-        初始化EMR集成管理器
+        初始化EMR服务
         
         Args:
+            base_url: EMR服务基础URL
+            timeout: 请求超时时间（秒）
             max_retries: 最大重试次数
             retry_delay: 重试延迟时间（秒）
         """
+        if base_url is None:
+            base_url = os.getenv('EMR_SERVICE_URL', 'http://localhost:8001')
+        
+        self.base_url = base_url.rstrip('/')
+        self.timeout = timeout
         self.max_retries = max_retries
         self.retry_delay = retry_delay
+        self.session = requests.Session()
         self._session_cache = {}  # 会话缓存
-        self.emr_client = get_emr_client()
+        
+        # 设置默认请求头
+        self.session.headers.update({
+            'Content-Type': 'application/json',
+            'User-Agent': 'Med-Aider2-EMR-Service/1.0.0'
+        })
+    
+    def health_check(self) -> Dict[str, Any]:
+        """健康检查"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, '/health'),
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"EMR服务健康检查失败: {str(e)}")
+            return {
+                "status": "unhealthy",
+                "error": f"连接EMR服务失败: {str(e)}"
+            }
+    
+    def get_available_patients(self) -> List[str]:
+        """获取可用患者列表"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, '/patients'),
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            result = response.json()
+            
+            if result.get('success'):
+                return result.get('patients', [])
+            else:
+                logger.warning(f"获取患者列表失败: {result.get('error')}")
+                return []
+                
+        except requests.exceptions.RequestException as e:
+            logger.error(f"获取患者列表失败: {str(e)}")
+            return []
+    
+    def get_patient_record(self, patient_id: str) -> Dict[str, Any]:
+        """获取患者完整病历"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, f'/patients/{patient_id}'),
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"获取患者记录失败: {str(e)}")
+            return {
+                "success": False,
+                "error": f"获取患者记录失败: {str(e)}"
+            }
+    
+    def get_emr_context(self, patient_id: str, page_type: str = "overview") -> Dict[str, Any]:
+        """获取EMR页面上下文"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, f'/patients/{patient_id}/context'),
+                params={'page_type': page_type},
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"获取EMR上下文失败: {str(e)}")
+            return {
+                "success": False,
+                "error": f"获取EMR上下文失败: {str(e)}"
+            }
+    
+    def search_patients_by_symptoms(self, symptoms: List[str]) -> Dict[str, Any]:
+        """根据症状搜索患者"""
+        try:
+            response = self.session.post(
+                urljoin(self.base_url, '/patients/search'),
+                json=symptoms,
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"搜索患者失败: {str(e)}")
+            return {
+                "success": False,
+                "error": f"搜索患者失败: {str(e)}"
+            }
+    
+    def get_medical_history(self, patient_id: str) -> Dict[str, Any]:
+        """获取患者病史"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, f'/patients/{patient_id}/history'),
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"获取病史失败: {str(e)}")
+            return {
+                "success": False,
+                "error": f"获取病史失败: {str(e)}"
+            }
+    
+    def get_treatment_plan(self, patient_id: str) -> Dict[str, Any]:
+        """获取患者治疗计划"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, f'/patients/{patient_id}/treatment'),
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"获取治疗计划失败: {str(e)}")
+            return {
+                "success": False,
+                "error": f"获取治疗计划失败: {str(e)}"
+            }
+    
+    def get_lab_results(self, patient_id: str) -> Dict[str, Any]:
+        """获取患者实验室结果"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, f'/patients/{patient_id}/labs'),
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"获取实验室结果失败: {str(e)}")
+            return {
+                "success": False,
+                "error": f"获取实验室结果失败: {str(e)}"
+            }
+    
+    def get_medications(self, patient_id: str) -> Dict[str, Any]:
+        """获取患者药物信息"""
+        try:
+            response = self.session.get(
+                urljoin(self.base_url, f'/patients/{patient_id}/medications'),
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error(f"获取药物信息失败: {str(e)}")
+            return {
+                "success": False,
+                "error": f"获取药物信息失败: {str(e)}"
+            }
+    
+    def is_service_available(self) -> bool:
+        """检查EMR服务是否可用"""
+        try:
+            health = self.health_check()
+            return health.get('status') == 'healthy'
+        except Exception:
+            return False
     
     def enhance_message_with_emr_context(self, message: str, session_id: str) -> str:
         """
@@ -52,12 +218,7 @@ class EMRIntegration:
         
         try:
             # 1. 获取可用患者列表
-            patients_result = self.emr_client.get_available_patients()
-            if not patients_result.get("success"):
-                logger.warning(f"获取患者列表失败: {patients_result.get('error')}")
-                return message
-            
-            available_patients = patients_result.get("patients", [])
+            available_patients = self.get_available_patients()
             if not available_patients:
                 logger.warning("没有可用的患者记录")
                 return message
@@ -66,7 +227,7 @@ class EMRIntegration:
             default_patient_id = available_patients[0]
             
             # 3. 获取患者记录
-            patient_result = self.emr_client.get_patient_record(default_patient_id)
+            patient_result = self.get_patient_record(default_patient_id)
             if not patient_result.get("success"):
                 logger.warning(f"获取患者记录失败: {patient_result.get('error')}")
                 return message
@@ -74,7 +235,7 @@ class EMRIntegration:
             patient_record = patient_result["record"]
             
             # 4. 获取EMR页面上下文
-            emr_context_result = self.emr_client.get_emr_context(default_patient_id, "overview")
+            emr_context_result = self.get_emr_context(default_patient_id, "overview")
             emr_context = emr_context_result.get("context", {}) if emr_context_result.get("success") else {}
             
             # 5. 构建增强的消息
@@ -120,7 +281,9 @@ class EMRIntegration:
     def get_patient_lab_results(self, patient_name: str = None) -> Dict[str, Any]:
         """获取患者实验室结果"""
         try:
-            patient_id = self._get_patient_id_by_name(patient_name)
+            available_patients = self.get_available_patients()
+            patient_id = get_patient_id_by_name(patient_name, available_patients)
+            
             if not patient_id:
                 return {
                     "success": False,
@@ -128,8 +291,8 @@ class EMRIntegration:
                 }
             
             # 获取实验室结果
-            emr_context = self.emr_client.get_emr_context(patient_id, "labs")
-            patient_result = self.emr_client.get_patient_record(patient_id)
+            emr_context = self.get_emr_context(patient_id, "labs")
+            patient_result = self.get_patient_record(patient_id)
             
             if not patient_result.get("success"):
                 return {
@@ -159,14 +322,16 @@ class EMRIntegration:
     def get_patient_medications(self, patient_name: str = None) -> Dict[str, Any]:
         """获取患者药物信息"""
         try:
-            patient_id = self._get_patient_id_by_name(patient_name)
+            available_patients = self.get_available_patients()
+            patient_id = get_patient_id_by_name(patient_name, available_patients)
+            
             if not patient_id:
                 return {
                     "success": False,
                     "error": f"未找到患者: {patient_name or '当前患者'}"
                 }
             
-            patient_result = self.emr_client.get_patient_record(patient_id)
+            patient_result = self.get_patient_record(patient_id)
             if not patient_result.get("success"):
                 return {
                     "success": False,
@@ -194,14 +359,16 @@ class EMRIntegration:
     def get_patient_history(self, patient_name: str = None) -> Dict[str, Any]:
         """获取患者病史"""
         try:
-            patient_id = self._get_patient_id_by_name(patient_name)
+            available_patients = self.get_available_patients()
+            patient_id = get_patient_id_by_name(patient_name, available_patients)
+            
             if not patient_id:
                 return {
                     "success": False,
                     "error": f"未找到患者: {patient_name or '当前患者'}"
                 }
             
-            patient_result = self.emr_client.get_patient_record(patient_id)
+            patient_result = self.get_patient_record(patient_id)
             if not patient_result.get("success"):
                 return {
                     "success": False,
@@ -231,14 +398,16 @@ class EMRIntegration:
     def get_patient_treatment_plan(self, patient_name: str = None) -> Dict[str, Any]:
         """获取患者治疗计划"""
         try:
-            patient_id = self._get_patient_id_by_name(patient_name)
+            available_patients = self.get_available_patients()
+            patient_id = get_patient_id_by_name(patient_name, available_patients)
+            
             if not patient_id:
                 return {
                     "success": False,
                     "error": f"未找到患者: {patient_name or '当前患者'}"
                 }
             
-            patient_result = self.emr_client.get_patient_record(patient_id)
+            patient_result = self.get_patient_record(patient_id)
             if not patient_result.get("success"):
                 return {
                     "success": False,
@@ -262,49 +431,17 @@ class EMRIntegration:
                 "success": False,
                 "error": f"处理治疗计划失败: {str(e)}"
             }
+
+
+# 全局EMR服务实例
+_emr_service_instance = None
+
+
+def get_emr_service(base_url: str = None) -> EMRService:
+    """获取EMR服务实例"""
+    global _emr_service_instance
     
-    def search_patients_by_symptoms(self, symptoms: list) -> Dict[str, Any]:
-        """根据症状搜索患者"""
-        try:
-            if not symptoms:
-                return {
-                    "success": False,
-                    "error": "请提供症状列表"
-                }
-            
-            result = self.emr_client.search_patients_by_symptoms(symptoms)
-            return result
-            
-        except Exception as e:
-            logger.error(f"搜索患者失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"搜索患者失败: {str(e)}"
-            }
+    if _emr_service_instance is None:
+        _emr_service_instance = EMRService(base_url=base_url)
     
-    def get_emr_page_context(self, patient_id: str, page_type: str) -> Dict[str, Any]:
-        """获取EMR页面上下文"""
-        try:
-            result = self.emr_client.get_emr_context(patient_id, page_type)
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取EMR页面上下文失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"获取EMR页面上下文失败: {str(e)}"
-            }
-    
-    def _get_patient_id_by_name(self, patient_name: str = None) -> Optional[str]:
-        """根据患者姓名获取患者ID"""
-        from src.utils.helpers import get_patient_id_by_name as helper_get_patient_id
-        
-        patients_result = self.emr_client.get_available_patients()
-        if not patients_result.get("success"):
-            return None
-        
-        available_patients = patients_result.get("patients", [])
-        if not available_patients:
-            return None
-        
-        return helper_get_patient_id(patient_name, available_patients)
+    return _emr_service_instance

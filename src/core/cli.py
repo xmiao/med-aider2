@@ -173,6 +173,45 @@ class MedAiderCLI:
             return response.json()
         except requests.exceptions.RequestException:
             return None
+    
+    def _generate_summary_response(self, original_question: str, thinking_process: str, final_response: str) -> str:
+        """根据原始问题、思考过程和最终回答生成总结性响应"""
+        
+        # 提取思考过程中的关键信息
+        thinking_lines = thinking_process.split('\n')
+        reasoning_steps = []
+        
+        for line in thinking_lines:
+            if line.strip().startswith('### 步骤'):
+                reasoning_steps.append(line.strip())
+            elif line.strip() and not line.strip().startswith('#') and not line.strip().startswith('*'):
+                # 添加非标题行的内容
+                if reasoning_steps:
+                    reasoning_steps[-1] += f"\n{line.strip()}"
+        
+        # 构建总结性响应
+        summary_parts = []
+        
+        # 1. 问题回顾
+        summary_parts.append(f"## 📋 问题回顾")
+        summary_parts.append(f"**原始问题**: {original_question}")
+        summary_parts.append("")
+        
+        # 2. 推理过程摘要
+        summary_parts.append("## 🧠 推理过程摘要")
+        if reasoning_steps:
+            for step in reasoning_steps[:4]:  # 只显示前4个关键步骤
+                summary_parts.append(step)
+                summary_parts.append("")
+        else:
+            summary_parts.append("基于临床推理框架进行分析...")
+            summary_parts.append("")
+        
+        # 3. 核心答案
+        summary_parts.append("## 💡 核心答案")
+        summary_parts.append(final_response)
+        
+        return "\n".join(summary_parts)
 
 
 @click.group()
@@ -258,13 +297,35 @@ def interactive(ctx, stream):
                     console.print(f"[dim]请求时间: {result.get('timestamp', '未知')}[/dim]")
                     console.print(f"[dim]会话ID: {result.get('session_id', '未知')}[/dim]")
                     
-                    # 使用Markdown格式显示响应
-                    md = Markdown(response_text)
-                    console.print(Panel(
-                        md,
-                        title="[bold green]智能体[/bold green]",
-                        border_style="green"
-                    ))
+                    # 处理包含<think>标签的响应
+                    if '<think>' in response_text and '</think>' in response_text:
+                        # 分离思考过程和最终回答
+                        think_start = response_text.find('<think>') + 7
+                        think_end = response_text.find('</think>')
+                        think_content = response_text[think_start:think_end].strip()
+                        final_response = response_text[think_end + 8:].strip()
+                        
+                        # 显示思考过程
+                        console.print(Panel(
+                            Markdown(think_content),
+                            title="[bold yellow]🧠 思考过程[/bold yellow]",
+                            border_style="yellow"
+                        ))
+                        
+                        # 显示最终答案
+                        console.print(Panel(
+                            Markdown(final_response),
+                            title="[bold green]💡 核心答案[/bold green]",
+                            border_style="green"
+                        ))
+                    else:
+                        # 如果没有<think>标签，直接显示响应
+                        md = Markdown(response_text)
+                        console.print(Panel(
+                            md,
+                            title="[bold green]智能体[/bold green]",
+                            border_style="green"
+                        ))
                     
                     # 显示响应统计
                     response_length = len(response_text)

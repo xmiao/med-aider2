@@ -78,15 +78,20 @@ class ConversationManager:
 ## 当前患者信息
 {json.dumps(patient_info, ensure_ascii=False, indent=2)}
 
+## 重要指令
+- 你的分析过程会被系统自动提取并用<think>标签包裹
+- 你的最终回答应该直接明了，不包含分析过程
+- 使用SOAP-EB框架组织最终回答，但不要提及推理步骤
+
 ## 输出格式
-使用SOAP-EB框架组织回答：
+直接提供临床建议，使用SOAP-EB框架：
 - **S**：主观信息总结
 - **O**：客观数据分析
 - **A**：评估与鉴别诊断
 - **P**：治疗计划
 - **EB**：循证依据
 
-请开始临床推理..."""
+请提供直接明了的临床建议..."""
     
     def parse_and_update_reasoning(self, session_id: str, response: str) -> Dict[str, Any]:
         """解析响应并更新思维链"""
@@ -106,14 +111,38 @@ class ConversationManager:
             # 添加决策制定步骤
             reasoning_chain.add_step("决策制定", "制定诊断和治疗计划")
         
-        # 格式化响应，包含思维链
-        formatted_response = f"{reasoning_chain.to_markdown()}\n\n{response}"
+        # 分离分析过程和最终回答
+        formatted_response = self._format_response_with_thinking(response, reasoning_chain)
         
         return {
             "original_response": response,
             "formatted_response": formatted_response,
             "reasoning_steps": len(reasoning_chain.steps)
         }
+    
+    def _format_response_with_thinking(self, response: str, reasoning_chain: ReasoningChain) -> str:
+        """格式化响应，用<think>包住分析过程，在think标签后重新给出原始问题的答案"""
+        # 提取思维链作为分析过程（已经包含<think>标签）
+        thinking_content = reasoning_chain.to_markdown()
+        
+        # 从原始响应中提取关键信息，重新构建答案
+        # 这里我们基于思维链和原始响应，重新总结答案
+        summary_answer = self._extract_summary_answer(response)
+        
+        # 构建格式化响应 - 在think标签后重新给出原始问题的答案
+        formatted_response = f"""{thinking_content}
+
+## 💡 核心答案
+
+{summary_answer}"""
+        
+        return formatted_response
+    
+    def _extract_summary_answer(self, response: str) -> str:
+        """从原始响应中提取并重新总结答案"""
+        # 这里可以添加逻辑来从响应中提取关键信息并重新组织
+        # 目前先返回原始响应，后续可以增强这个逻辑
+        return response
     
     def update_clinical_memory(self, session_id: str, user_message: str, ai_response: str) -> None:
         """更新临床记忆"""

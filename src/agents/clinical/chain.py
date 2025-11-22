@@ -40,7 +40,7 @@ class ReasoningChain:
                 md += f"*置信度: {step['confidence']}*\n"
             md += "\n"
         
-        md += "</think>\n\n"
+        md += "</think>"
         return md
     
     def add_hypothesis(self, hypothesis: str, supporting_evidence: List[str] = None):

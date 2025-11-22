@@ -605,15 +605,160 @@ class InstructionHandler:
         }
     
     def _handle_view_imaging(self, message: str, session_id: str, patient_name: str = None, exam_type: str = None) -> Dict[str, Any]:
-        """处理查看影像学检查指令"""
-        return {
-            "success": True,
-            "response": f"## 📷 影像学检查 - {exam_type or 'CT'}\n\n- 检查信息\n- 检查结果\n- 临床建议",
-            "session_id": session_id,
-            "timestamp": self._get_timestamp(),
-            "reasoning_framework": "简单指令",
-            "simple_action": True
-        }
+        """处理查看影像学检查指令 - 改进版本，提供临床推理的影像学建议"""
+        try:
+            # 获取患者信息
+            patient_info = self._get_patient_info_for_imaging(session_id, patient_name)
+            
+            # 使用LLM进行临床推理，提供个性化的影像学建议
+            imaging_recommendation = self._generate_imaging_recommendation(message, patient_info, exam_type)
+            
+            return {
+                "success": True,
+                "response": imaging_recommendation,
+                "session_id": session_id,
+                "timestamp": self._get_timestamp(),
+                "reasoning_framework": "临床推理影像学建议",
+                "patient_info": patient_info,
+                "simple_action": True
+            }
+        except Exception as e:
+            logger.error(f"处理影像学检查指令失败: {str(e)}", exc_info=True)
+            return {
+                "success": False,
+                "response": f"❌ 处理影像学建议失败: {str(e)}",
+                "session_id": session_id,
+                "timestamp": self._get_timestamp()
+            }
+    
+    def _get_patient_info_for_imaging(self, session_id: str, patient_name: str = None) -> Dict[str, Any]:
+        """获取用于影像学建议的患者信息"""
+        try:
+            # 如果有指定患者名称，尝试获取该患者信息
+            if patient_name:
+                available_patients = get_available_patients()
+                patient_id = get_patient_id_by_name(patient_name, available_patients)
+                if patient_id:
+                    patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
+                    if patient_result.get("success"):
+                        return patient_result["record"]
+            
+            # 否则使用当前会话的患者信息
+            from src.agents.clinical.reasoning import agent_instance
+            return agent_instance.get_patient_info(session_id)
+            
+        except Exception as e:
+            logger.warning(f"获取患者信息失败，使用默认信息: {str(e)}")
+            return {"demographics": {}, "symptoms": [], "current_visit": {}}
+    
+    def _generate_imaging_recommendation(self, message: str, patient_info: Dict, exam_type: str = None) -> str:
+        """生成基于临床推理的影像学建议"""
+        # 构建临床推理提示
+        imaging_prompt = f"""
+        你是一个经验丰富的放射科医生和临床医生。请基于以下患者信息和临床场景，提供专业的影像学检查建议。
+
+        ## 患者信息
+        - 人口统计学: {patient_info.get('demographics', {})}
+        - 症状: {patient_info.get('symptoms', [])}
+        - 当前就诊信息: {patient_info.get('current_visit', {})}
+        - 用户请求: "{message}"
+        - 指定检查类型: {exam_type or '未指定'}
+
+        ## 临床推理要求
+        请按照以下结构提供影像学建议：
+
+        ### 🧠 临床分析
+        - 基于患者症状和病史的鉴别诊断
+        - 影像学检查的临床指征
+        - 风险评估和紧急程度
+
+        ### 📷 推荐检查
+        - **首选检查**: [检查名称] - [理由]
+        - **替代检查**: [检查名称] - [适用情况]
+        - **不推荐检查**: [检查名称] - [理由]
+
+        ### 🔍 检查细节
+        - **检查技术**: [具体技术参数]
+        - **检查范围**: [解剖区域]
+        - **对比剂使用**: [是/否] - [理由]
+        - **辐射剂量**: [低/中/高] - [风险评估]
+
+        ### ⚠️ 注意事项
+        - **禁忌症**: [如果有]
+        - **准备要求**: [患者准备]
+        - **特殊人群**: [儿童/孕妇/老年人等特殊考虑]
+
+        ### 📋 解读要点
+        - **关键发现**: [需要特别关注的发现]
+        - **鉴别诊断**: [影像学鉴别要点]
+        - **随访建议**: [后续检查建议]
+
+        ### 💡 临床整合
+        - 如何将影像学结果整合到整体诊疗计划中
+        - 影像学在诊断和治疗决策中的作用
+
+        请提供专业、循证的影像学建议，考虑患者的临床背景和风险因素。
+        """
+        
+        try:
+            response = self.llm.invoke([
+                SystemMessage(content="你是一个专业的放射科医生和临床医生，擅长基于临床情况提供循证的影像学建议。"),
+                HumanMessage(content=imaging_prompt)
+            ])
+            return response.content
+        except Exception as e:
+            logger.error(f"生成影像学建议失败: {str(e)}")
+            # 后备响应
+            return self._get_fallback_imaging_response(patient_info, exam_type)
+    
+    def _get_fallback_imaging_response(self, patient_info: Dict, exam_type: str = None) -> str:
+        """后备影像学建议响应"""
+        symptoms = patient_info.get('symptoms', [])
+        demographics = patient_info.get('demographics', {})
+        age = demographics.get('age')
+        gender = demographics.get('gender')
+        
+        # 基于常见症状的简单逻辑
+        if any(symptom in str(symptoms) for symptom in ['咳嗽', '咳血', '胸痛', '呼吸困难']):
+            primary_exam = "胸部CT平扫"
+            reason = "评估肺部病变、感染、肿瘤等"
+        elif any(symptom in str(symptoms) for symptom in ['头痛', '头晕', '意识障碍']):
+            primary_exam = "头颅CT平扫"
+            reason = "评估颅内病变、出血、占位等"
+        elif any(symptom in str(symptoms) for symptom in ['腹痛', '恶心', '呕吐']):
+            primary_exam = "腹部CT平扫"
+            reason = "评估腹腔脏器病变、炎症、梗阻等"
+        else:
+            primary_exam = exam_type or "根据临床情况选择"
+            reason = "基于临床表现决定"
+        
+        return f"""
+## 📷 影像学检查建议
+
+### 🧠 临床分析
+基于患者症状和病史，建议进行适当的影像学评估。
+
+### 📷 推荐检查
+- **首选检查**: {primary_exam} - {reason}
+- **替代检查**: 根据临床具体情况选择
+- **不推荐检查**: 无明确禁忌症时不推荐
+
+### 🔍 检查细节
+- **检查技术**: 标准扫描参数
+- **检查范围**: 相关解剖区域
+- **对比剂使用**: 根据临床需要决定
+- **辐射剂量**: 遵循ALARA原则
+
+### ⚠️ 注意事项
+- **禁忌症**: 无已知禁忌症
+- **准备要求**: 标准检查准备
+- **特殊人群**: 考虑年龄和合并症
+
+### 💡 临床整合
+影像学结果应与临床表现、实验室检查相结合，制定综合诊疗计划。
+
+*注：此为基于简单逻辑的建议，具体检查应由临床医生根据完整评估决定。*
+"""
     
     def _handle_view_vitals(self, message: str, session_id: str, patient_name: str = None) -> Dict[str, Any]:
         """处理查看生命体征指令"""

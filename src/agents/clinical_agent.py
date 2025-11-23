@@ -6,10 +6,9 @@
 
 import json
 import logging
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Dict, List
 
 import aiohttp
-import httpx
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from openai import AsyncOpenAI
@@ -135,10 +134,10 @@ class ReasoningChain:
 class ToolManager:
     """工具管理器"""
 
-    def __init__(self, llm):
+    def __init__(self, llm, deepseek_client):
         self.llm = llm
+        self.deepseek_client = deepseek_client
         self.emr_client = EMRHTTPClient()
-        self.deepseek_client = None
 
         # 简单指令映射
         self.simple_commands = {
@@ -153,15 +152,6 @@ class ToolManager:
 
         # 递归分析关键词
         self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
-
-    async def _get_deepseek_client(self):
-        """获取 DeepSeek 客户端"""
-        if self.deepseek_client is None:
-            self.deepseek_client = AsyncOpenAI(
-                api_key=config.DEEPSEEK_API_KEY,
-                base_url=config.DEEPSEEK_BASE_URL
-            )
-        return self.deepseek_client
 
     async def get_available_tools(self) -> List[Dict[str, Any]]:
         """获取可用的工具列表"""
@@ -275,11 +265,7 @@ class ToolManager:
             # 步骤 B: 让 DeepSeek 决定调用哪些工具
             logger.info(f"🤖 正在向 DeepSeek 发送查询: \"{user_query}\"")
             try:
-                client = await self._get_deepseek_client()
-                if not client:
-                    return {"success": False, "error": "DeepSeek客户端初始化失败"}
-
-                response = await client.chat.completions.create(
+                response = await self.deepseek_client.chat.completions.create(
                     model=config.AGENT_MODEL,
                     messages=[{"role": "user", "content": user_query}],
                     tools=http_tools,
@@ -333,8 +319,7 @@ class ToolManager:
                 # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
                 logger.info("🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
                 try:
-                    client = await self._get_deepseek_client()
-                    final_response = await client.chat.completions.create(
+                    final_response = await self.deepseek_client.chat.completions.create(
                         model=config.AGENT_MODEL,
                         messages=messages_for_final_response,
                     )
@@ -375,9 +360,6 @@ class ToolManager:
         logger.info(f"🔄 启动递归分析: {message[:50]}...")
 
         try:
-            # 使用 DeepSeek 进行任务拆解
-            client = await self._get_deepseek_client()
-
             # 第一步：任务拆解
             decomposition_prompt = f"""
             请将以下临床查询拆解为具体的执行步骤：
@@ -394,7 +376,7 @@ class ToolManager:
             只返回JSON格式，不要其他内容。
             """
 
-            decomposition_response = await client.chat.completions.create(
+            decomposition_response = await self.deepseek_client.chat.completions.create(
                 model=config.AGENT_MODEL,
                 messages=[{"role": "user", "content": decomposition_prompt}],
                 temperature=0.1
@@ -417,9 +399,25 @@ class ToolManager:
                     }
                 ]
 
+            # 创建任务清单
+            todo_list = []
+            for task in tasks:
+                todo_item = {
+                    "task_id": task.get("task_id"),
+                    "description": task.get("description"),
+                    "tool_required": task.get("tool_required", False),
+                    "tool_name": task.get("tool_name"),
+                    "tool_parameters": task.get("tool_parameters", {}),
+                    "status": "pending"
+                }
+                todo_list.append(todo_item)
+
+            logger.info(f"📋 任务拆解完成，共 {len(todo_list)} 个任务")
+
             # 第二步：执行任务
             execution_results = []
-            for task in tasks:
+            for task in todo_list:
+                logger.info(f"🔄 执行任务: {task['description']}")
                 task_result = {
                     "task_id": task.get("task_id"),
                     "description": task.get("description"),
@@ -439,11 +437,13 @@ class ToolManager:
                             "tool": tool_name,
                             "result": tool_result
                         }
+                        task["status"] = "completed"
                     except Exception as e:
                         task_result["result"] = {
                             "success": False,
                             "error": f"工具调用失败: {e}"
                         }
+                        task["status"] = "failed"
                 else:
                     # 使用LLM进行推理
                     reasoning_prompt = f"""
@@ -456,7 +456,7 @@ class ToolManager:
                     """
 
                     try:
-                        reasoning_response = await client.chat.completions.create(
+                        reasoning_response = await self.deepseek_client.chat.completions.create(
                             model=config.AGENT_MODEL,
                             messages=[{"role": "user", "content": reasoning_prompt}]
                         )
@@ -465,11 +465,13 @@ class ToolManager:
                             "success": True,
                             "response": reasoning_response.choices[0].message.content
                         }
+                        task["status"] = "completed"
                     except Exception as e:
                         task_result["result"] = {
                             "success": False,
                             "error": f"推理失败: {e}"
                         }
+                        task["status"] = "failed"
 
                 execution_results.append(task_result)
 
@@ -491,7 +493,7 @@ class ToolManager:
             使用SOAP-EB框架组织你的回答。
             """
 
-            integration_response = await client.chat.completions.create(
+            integration_response = await self.deepseek_client.chat.completions.create(
                 model=config.AGENT_MODEL,
                 messages=[
                     {"role": "system", "content": "你是一个临床推理专家，能够整合多个任务结果进行综合诊断。"},
@@ -523,18 +525,73 @@ class ToolManager:
         logger.info(f"🧠 使用标准临床推理: {message[:50]}...")
 
         try:
-            # 使用 LangChain LLM 进行标准推理
-            messages = [
-                SystemMessage(content="你是一个专业的临床医生，能够进行准确的临床推理和诊断。"),
-                HumanMessage(content=message)
-            ]
+            # 创建推理链
+            reasoning_chain = ReasoningChain()
+            
+            # 第一步：问题分析
+            reasoning_chain.add_step("问题分析", f"分析用户查询: {message}")
+            
+            # 第二步：临床思维链推理
+            thinking_prompt = f"""
+            <think>
+            请对以下临床问题进行思维链推理：
+            
+            问题：{message}
+            
+            请按照以下步骤进行推理：
+            1. 识别关键症状和体征
+            2. 分析可能的病理生理机制
+            3. 考虑鉴别诊断
+            4. 评估风险因素
+            5. 制定初步诊断和治疗计划
+            
+            请详细描述你的推理过程。
+            </think>
+            """
 
-            response = self.llm.invoke(messages)
+            # 使用 DeepSeek 进行思维链推理
+            thinking_response = await self.deepseek_client.chat.completions.create(
+                model=config.AGENT_MODEL,
+                messages=[
+                    {"role": "system", "content": "你是一个专业的临床医生，能够进行准确的临床推理和诊断。"},
+                    {"role": "user", "content": thinking_prompt}
+                ]
+            )
+
+            thinking_content = thinking_response.choices[0].message.content
+            reasoning_chain.add_step("思维链推理", thinking_content)
+
+            # 第三步：生成最终答案
+            final_prompt = f"""
+            基于以下思维链推理，请给出直接的问题答案和依据：
+            
+            原始问题：{message}
+            
+            思维链推理：
+            {thinking_content}
+            
+            请提供：
+            1. 直接的问题答案
+            2. 推理依据
+            3. 临床建议
+            """
+
+            final_response = await self.deepseek_client.chat.completions.create(
+                model=config.AGENT_MODEL,
+                messages=[
+                    {"role": "system", "content": "你是一个专业的临床医生，能够提供准确的诊断和建议。"},
+                    {"role": "user", "content": final_prompt}
+                ]
+            )
+
+            final_answer = final_response.choices[0].message.content
+            reasoning_chain.add_step("最终答案", final_answer)
 
             return {
                 "success": True,
-                "response": response.content,
+                "response": final_answer,
                 "session_id": session_id,
+                "reasoning_chain": reasoning_chain.get_current_chain(),
                 "mode": "standard_reasoning"
             }
 
@@ -550,14 +607,6 @@ class ToolManager:
         """关闭连接"""
         await self.emr_client.close()
 
-//这是全局的llm
-ChatOpenAI(
-            model=config.AGENT_MODEL,
-            temperature=config.AGENT_TEMPERATURE,
-            max_tokens=config.MAX_TOKENS,
-            openai_api_key=config.DEEPSEEK_API_KEY,
-            base_url=config.DEEPSEEK_BASE_URL
-        )
 
 class ClinicalAgent:
     """
@@ -575,16 +624,32 @@ class ClinicalAgent:
 
         # 初始化语言模型
         self.llm = self._initialize_llm()
+        
+        # 初始化全局 DeepSeek 客户端
+        self.deepseek_client = self._initialize_deepseek_client()
 
         # 初始化统一工具管理器
-        self.tool_manager = UnifiedToolManager(self.llm)
+        self.tool_manager = ToolManager(self.llm, self.deepseek_client)
         self.emr_service = get_emr_service()
 
         logger.info("临床智能体初始化完成")
 
     def _initialize_llm(self) -> ChatOpenAI:
         """初始化语言模型"""
-        return
+        return ChatOpenAI(
+            model=config.AGENT_MODEL,
+            temperature=config.AGENT_TEMPERATURE,
+            max_tokens=config.MAX_TOKENS,
+            openai_api_key=config.DEEPSEEK_API_KEY,
+            base_url=config.DEEPSEEK_BASE_URL
+        )
+
+    def _initialize_deepseek_client(self) -> AsyncOpenAI:
+        """初始化 DeepSeek 客户端"""
+        return AsyncOpenAI(
+            api_key=config.DEEPSEEK_API_KEY,
+            base_url=config.DEEPSEEK_BASE_URL
+        )
 
     @time_operation("chat")
     async def chat(self, message: str, session_id: str = "default") -> Dict[str, Any]:
@@ -636,12 +701,6 @@ class ClinicalAgent:
             流式响应事件
         """
         try:
-            # 使用 DeepSeek API 实现流式输出
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {config.DEEPSEEK_API_KEY}"
-            }
-
             # 构建请求体
             request_body = {
                 "model": config.AGENT_MODEL,
@@ -659,44 +718,20 @@ class ClinicalAgent:
                 "stream": True
             }
 
-            # 发送流式请求到 DeepSeek API
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                async with client.stream(
-                        "POST",
-                        f"{config.DEEPSEEK_BASE_URL}/chat/completions",
-                        headers=headers,
-                        json=request_body
-                ) as response:
-                    if response.status_code != 200:
-                        error_text = await response.aread()
-                        yield {"type": "error",
-                               "content": f"DeepSeek API请求失败: {response.status_code} - {error_text.decode()}"}
-                        return
-
-                    async for line in response.aiter_lines():
-                        line = line.strip()
-                        if line.startswith("data: "):
-                            data = line[6:]  # 移除 'data: ' 前缀
-
-                            if data == "[DONE]":
-                                break
-
-                            try:
-                                chunk_data = json.loads(data)
-                                choices = chunk_data.get("choices", [])
-                                if choices:
-                                    choice = choices[0]
-                                    delta = choice.get("delta", {})
-
-                                    if "content" in delta:
-                                        content = delta["content"]
-                                        yield {"type": "chunk", "content": content}
-
-                                    if choice.get("finish_reason") == "stop":
-                                        break
-
-                            except json.JSONDecodeError:
-                                continue
+            # 使用全局的 deepseek_client 发送流式请求
+            async with self.deepseek_client.chat.completions.create(
+                model=config.AGENT_MODEL,
+                messages=request_body["messages"],
+                temperature=config.AGENT_TEMPERATURE,
+                max_tokens=config.MAX_TOKENS,
+                stream=True
+            ) as stream:
+                async for chunk in stream:
+                    if chunk.choices[0].delta.content is not None:
+                        yield {
+                            "type": "content",
+                            "content": chunk.choices[0].delta.content
+                        }
 
         except Exception as e:
             logger.error(f"DeepSeek API流式请求失败: {str(e)}")

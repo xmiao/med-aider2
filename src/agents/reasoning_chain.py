@@ -7,10 +7,10 @@ from calendar import IllegalMonthError
 from distutils.util import execute
 from typing import Any
 
-from src.agents import emr_client
-
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from src.agents.emr_client import EMRHTTPClient
 
 from src.core.config import config
 from src.utils.helpers import *
@@ -217,7 +217,20 @@ class ReasoningChain:
 
                 messages_for_final_response = [
                     {"role": "user", "content": user_query},
-                    response_message,
+                    {
+                        "role": "assistant",
+                        "content": response_message.content,
+                        "tool_calls": [
+                            {
+                                "id": tc.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.function.name,
+                                    "arguments": tc.function.arguments
+                                }
+                            } for tc in tool_calls
+                        ] if tool_calls else None
+                    },
                 ]
 
                 for tool_call in tool_calls:
@@ -253,6 +266,7 @@ class ReasoningChain:
                 logger.info("🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
                 try:
                     final_response = await call_llm_with_response(
+                        user_prompt="请基于工具调用结果回答用户的问题",
                         model=config.AGENT_MODEL,
                         messages=messages_for_final_response
                     )
@@ -544,9 +558,10 @@ async def test_reasoning_chain():
 
     # 创建模拟客户端
     mock_deepseek = deepseek_client
+    emr_client_instance = EMRHTTPClient(base_url="http://localhost:8001")
 
     # 创建推理链实例
-    reasoning_chain = ReasoningChain(mock_deepseek, emr_client)
+    reasoning_chain = ReasoningChain(mock_deepseek, emr_client_instance)
 
     # 扩展测试用例
     test_cases = [

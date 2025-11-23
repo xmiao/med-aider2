@@ -19,7 +19,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 
-from src.agents.clinical_agent import agent_instance
+from src.agents.clinical_agent import sync_chat
 from src.core.config import config
 
 
@@ -131,7 +131,7 @@ async def chat_with_agent(request: ChatRequest):
     logger.info(f"处理聊天请求 - 会话: {request.session_id}")
     
     try:
-        result = agent_instance.chat(
+        result = sync_chat(
             message=request.message,
             session_id=request.session_id
         )
@@ -331,9 +331,10 @@ if __name__ == "__main__":
     
     logger.info("启动 Med-Aider2 API 服务器...")
     
+    # 使用不同的端口避免与 EMR 服务冲突
     uvicorn.run(
         app,
         host=config.HOST,
-        port=config.PORT,
+        port=8000,  # API 服务使用 8000 端口
         reload=True
     )

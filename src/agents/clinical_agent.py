@@ -135,6 +135,34 @@ class ClinicalAgent:
 # 全局增强版临床智能体实例
 enhanced_agent_instance = ClinicalAgent()
 
+# 同步包装方法
+def sync_chat(message: str, session_id: str = "default") -> Dict[str, Any]:
+    """
+    同步聊天方法包装器
+    
+    Args:
+        message: 用户输入的消息内容
+        session_id: 会话标识符
+        
+    Returns:
+        包含临床推理过程和结果的响应
+    """
+    import asyncio
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    
+    if loop.is_running():
+        # 如果事件循环已经在运行，使用 run_coroutine_threadsafe
+        import threading
+        future = asyncio.run_coroutine_threadsafe(enhanced_agent_instance.chat(message, session_id), loop)
+        return future.result()
+    else:
+        # 否则使用 run_until_complete
+        return loop.run_until_complete(enhanced_agent_instance.chat(message, session_id))
+
 
 async def test_enhanced_clinical_agent():
     """测试增强版临床智能体功能"""
@@ -147,11 +175,11 @@ async def test_enhanced_clinical_agent():
         
         # 测试用例
         test_cases = [
-            {
-                "name": "简单命令 - 查看患者信息",
-                "query": "打开曾丽，最近的血常规",
-                "expected_mode": "data_retrieval"
-            },
+            # {
+            #     "name": "简单命令 - 查看患者信息",
+            #     "query": "打开曾丽，最近的血常规",
+            #     "expected_mode": "data_retrieval"
+            # },
             # {
             #     "name": "需要推理的命令 - 可能的诊断",
             #     "query": "患者发热、咳嗽、乏力，可能的诊断是什么？",
@@ -162,11 +190,11 @@ async def test_enhanced_clinical_agent():
             #     "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
             #     "expected_mode": "complex_scenario"
             # },
-            # {
-            #     "name": "复杂命令 - 心电图分析",
-            #     "query": "患者男性，55岁，有高血压病史，近期出现胸痛症状，心电图显示窦性心动过速，ST段压低，T波倒置，请分析心电图结果并建议进一步检查",
-            #     "expected_mode": "complex_scenario"
-            # },
+            {
+                "name": "复杂命令 - 心电图分析",
+                "query": "患者男性，55岁，有高血压病史，近期出现胸痛症状，心电图显示窦性心动过速，ST段压低，T波倒置，请分析心电图结果并建议进一步检查",
+                "expected_mode": "complex_scenario"
+            },
             # {
             #     "name": "紧急情况评估",
             #     "query": "患者突然胸痛、呼吸困难，感觉快要晕倒了，怎么办？",
@@ -197,7 +225,8 @@ async def test_enhanced_clinical_agent():
                     print(f"   预期模式: {expected_mode}")
                     print(f"   模式匹配: {'✅' if actual_mode == expected_mode else '❌'}")
                     print(f"   响应长度: {len(result.get('response', ''))} 字符")
-                    
+                    print(f"   结果: {result}")
+
                     if result.get("tools_used"):
                         print(f"   使用工具: {result.get('tools_used')}")
                     

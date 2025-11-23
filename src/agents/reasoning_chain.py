@@ -572,6 +572,27 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
+    async def execute_clinical_dialogue(self, message: str, session_id: str = "default") -> Dict[str, Any]:
+        """执行临床对话处理"""
+        logger.info(f"💬 执行临床对话: {message[:50]}...")
+        
+        try:
+            # 分析用户查询，决定处理策略
+            strategy_data = self.analyze_user_query_for_strategy(message, session_id)
+            strategy_data["user_query"] = message
+            
+            # 执行策略
+            result = await self.execute_strategy(strategy_data)
+            return result
+            
+        except Exception as e:
+            logger.error(f"❌ 临床对话执行失败: {e}")
+            return {
+                "success": False,
+                "error": f"临床对话执行失败: {e}",
+                "session_id": session_id
+            }
+
 
 async def test_reasoning_chain():
     """测试推理链功能"""

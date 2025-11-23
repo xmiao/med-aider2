@@ -6,9 +6,13 @@
 
 import json
 import logging
-import re
+import os
+import sys
 from typing import Any, Dict, List, Optional
 from datetime import datetime
+
+# 添加项目根目录到 Python 路径
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from src.agents.emr_client import EMRHTTPClient
 from src.agents.reasoning_chain import ReasoningChain
@@ -50,6 +54,15 @@ class ClinicalAgent:
         self.sessions = {}
         
         logger.info("✅ 增强版临床智能体初始化完成")
+    
+    def _initialize_deepseek_client(self):
+        """初始化 DeepSeek 客户端"""
+        try:
+            from src.agents.llm_instance import deepseek_client
+            return deepseek_client
+        except Exception as e:
+            logger.error(f"❌ 初始化 DeepSeek 客户端失败: {e}")
+            raise
     
 
     @time_operation("clinical_chat")
@@ -236,9 +249,12 @@ async def test_enhanced_clinical_agent():
         print(f"\n📝 会话历史:")
         history = agent.get_session_history("test_session")
         for i, msg in enumerate(history, 1):
-            print(f"   {i}. [{msg['mode']}] {msg['user_message'][:40]}...")
+            print(f"   {i}. [{msg['mode']}] {msg['user_message']}")
         
         print(f"\n🎉 增强版临床智能体测试完成!")
+        
+        # 关闭 EMR 客户端连接
+        await agent.emr_client.close()
         
     except Exception as e:
         print(f"❌ 测试失败: {e}")

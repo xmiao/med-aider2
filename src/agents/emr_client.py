@@ -90,3 +90,80 @@ class EMRHTTPClient:
         """关闭连接"""
         if self.session and not self.session.closed:
             await self.session.close()
+
+
+# 自包含测试代码
+if __name__ == "__main__":
+    import asyncio
+    import sys
+    
+    async def run_self_contained_tests():
+        """运行自包含测试"""
+        print("🧪 开始 EMR HTTP 客户端自包含测试...")
+        
+        client = EMRHTTPClient(base_url="http://localhost:8001")
+        
+        try:
+            # 测试 1: 基本连接测试
+            print("\n1️⃣ 测试基本连接...")
+            tools = await client.get_available_tools()
+            print(f"   ✅ 连接成功，获取到 {len(tools)} 个工具")
+            
+            # 测试 2: 获取患者列表
+            print("\n2️⃣ 测试获取患者列表...")
+            patients = await client.get_available_patients()
+            print(f"   ✅ 获取到 {len(patients)} 个患者: {patients}")
+            
+            if patients:
+                # 测试 3: 获取患者记录
+                print(f"\n3️⃣ 测试获取患者记录 (ID: {patients[0]})...")
+                record = await client.get_patient_record(patients[0])
+                if record.get('success'):
+                    patient_info = record.get('record', {}).get('patient_info', {})
+                    print(f"   ✅ 成功获取患者记录: {patient_info.get('name', '未知')}")
+                else:
+                    print(f"   ❌ 获取患者记录失败: {record.get('error')}")
+                
+                # 测试 4: 获取 EMR 上下文
+                print(f"\n4️⃣ 测试获取 EMR 上下文 (ID: {patients[0]})...")
+                context = await client.get_emr_context(patients[0])
+                if context.get('success'):
+                    print(f"   ✅ 成功获取 EMR 上下文")
+                else:
+                    print(f"   ❌ 获取 EMR 上下文失败: {context.get('error')}")
+                
+                # 测试 5: 直接调用工具
+                print(f"\n5️⃣ 测试直接调用工具 (ID: {patients[0]})...")
+                medical_history = await client.call_tool("get_medical_history", {"patient_id": patients[0]})
+                if medical_history.get('success'):
+                    print(f"   ✅ 成功获取医疗史")
+                else:
+                    print(f"   ❌ 获取医疗史失败: {medical_history.get('error')}")
+            
+            # 测试 6: 错误处理
+            print(f"\n6️⃣ 测试错误处理...")
+            invalid_result = await client.get_patient_record("INVALID_PATIENT_999")
+            if not invalid_result.get('success'):
+                print(f"   ✅ 错误处理正常: {invalid_result.get('error')}")
+            else:
+                print(f"   ❌ 错误处理异常")
+            
+            print(f"\n🎉 自包含测试完成!")
+            
+        except Exception as e:
+            print(f"❌ 测试过程中发生异常: {e}")
+            import traceback
+            traceback.print_exc()
+            sys.exit(1)
+        
+        finally:
+            await client.close()
+    
+    # 运行测试
+    try:
+        asyncio.run(run_self_contained_tests())
+    except KeyboardInterrupt:
+        print("\n⏹️  测试被用户中断")
+    except Exception as e:
+        print(f"\n💥 测试运行失败: {e}")
+        sys.exit(1)

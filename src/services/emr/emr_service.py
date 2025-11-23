@@ -1,16 +1,13 @@
 """
-统一的EMR服务实现
-整合原有的EMR客户端和集成服务功能
+通过EMR API获得工具
 """
 
-import json
 import logging
-import requests
 import os
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any
 from urllib.parse import urljoin
 
-from src.utils.helpers import get_patient_id_by_name
+import requests
 
 logger = logging.getLogger(__name__)
 
@@ -58,157 +55,6 @@ class EMRService():
             return {
                 "status": "unhealthy",
                 "error": f"连接EMR服务失败: {str(e)}"
-            }
-
-    def get_available_patients(self) -> List[str]:
-        """获取可用患者列表"""
-        try:
-            response = self.session.get(
-                urljoin(self.base_url, '/patients'),
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            result = response.json()
-
-            if result.get('success'):
-                return result.get('patients', [])
-            else:
-                logger.warning(f"获取患者列表失败: {result.get('error')}")
-                return []
-
-        except requests.exceptions.RequestException as e:
-            logger.error(f"获取患者列表失败: {str(e)}")
-            return []
-
-    def get_patient_record(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者完整病历"""
-        try:
-            response = self.session.get(
-                urljoin(self.base_url, f'/patients/{patient_id}'),
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"获取患者记录失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"获取患者记录失败: {str(e)}"
-            }
-
-    def get_emr_context(self, patient_id: str, page_type: str = "overview") -> Dict[str, Any]:
-        """获取EMR页面上下文"""
-        try:
-            response = self.session.get(
-                urljoin(self.base_url, f'/patients/{patient_id}/context'),
-                params={'page_type': page_type},
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"获取EMR上下文失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"获取EMR上下文失败: {str(e)}"
-            }
-
-    def search_patients_by_symptoms(self, symptoms: List[str]) -> Dict[str, Any]:
-        """根据症状搜索患者"""
-        try:
-            response = self.session.post(
-                urljoin(self.base_url, '/patients/search'),
-                json=symptoms,
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"搜索患者失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"搜索患者失败: {str(e)}"
-            }
-
-    def get_medical_history(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者病史"""
-        try:
-            response = self.session.get(
-                urljoin(self.base_url, f'/patients/{patient_id}/history'),
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"获取病史失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"获取病史失败: {str(e)}"
-            }
-
-    def get_treatment_plan(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者治疗计划"""
-        try:
-            response = self.session.get(
-                urljoin(self.base_url, f'/patients/{patient_id}/treatment'),
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"获取治疗计划失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"获取治疗计划失败: {str(e)}"
-            }
-
-    def get_emr_page_context(self, patient_id: str, page_type: str = "overview") -> Dict[str, Any]:
-        """获取EMR页面上下文"""
-        try:
-            response = self.session.get(
-                urljoin(self.base_url, f'/patients/{patient_id}/context'),
-                params={'page_type': page_type},
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"获取EMR页面上下文失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"获取EMR页面上下文失败: {str(e)}"
-            }
-
-    def get_lab_results(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者实验室结果"""
-        try:
-            response = self.session.get(
-                urljoin(self.base_url, f'/patients/{patient_id}/labs'),
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"获取实验室结果失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"获取实验室结果失败: {str(e)}"
-            }
-
-    def get_medications(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者药物信息"""
-        try:
-            response = self.session.get(
-                urljoin(self.base_url, f'/patients/{patient_id}/medications'),
-                timeout=self.timeout
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"获取药物信息失败: {str(e)}")
-            return {
-                "success": False,
-                "error": f"获取药物信息失败: {str(e)}"
             }
 
     def is_service_available(self) -> bool:
@@ -294,101 +140,44 @@ class EMRService():
             logger.error(f"导入EMR环境信息失败: {str(e)}")
             return message
 
-
     def get_available_tools(self) -> Dict[str, Any]:
         """
         获取可用的EMR工具列表
         
+        从EMR服务器获取工具列表，如果服务器不可用则返回默认工具列表
+        
         Returns:
             包含工具信息的字典
         """
-        tools = [
-            {
-                "name": "get_patient_record",
-                "description": "获取患者完整病历信息",
-                "parameters": {
-                    "patient_id": {
-                        "type": "string",
-                        "description": "患者ID (例如: P001, P002)",
-                        "required": True
-                    }
-                }
-            },
-            {
-                "name": "get_emr_page_context",
-                "description": "获取EMR页面上下文信息",
-                "parameters": {
-                    "patient_id": {
-                        "type": "string",
-                        "description": "患者ID",
-                        "required": True
-                    },
-                    "page_type": {
-                        "type": "string",
-                        "description": "页面类型: current, overview, labs, medications",
-                        "default": "current",
-                        "required": False
-                    }
-                }
-            },
-            {
-                "name": "search_patients_by_symptoms",
-                "description": "根据症状搜索匹配的患者",
-                "parameters": {
-                    "symptoms": {
-                        "type": "array",
-                        "description": "症状列表",
-                        "required": True
-                    }
-                }
-            },
-            {
-                "name": "get_medical_history",
-                "description": "获取患者详细病史信息",
-                "parameters": {
-                    "patient_id": {
-                        "type": "string",
-                        "description": "患者ID",
-                        "required": True
-                    }
-                }
-            },
-            {
-                "name": "get_treatment_plan",
-                "description": "获取患者治疗计划",
-                "parameters": {
-                    "patient_id": {
-                        "type": "string",
-                        "description": "患者ID",
-                        "required": True
-                    }
-                }
-            },
-            {
-                "name": "get_available_patients",
-                "description": "获取可用的患者列表",
-                "parameters": {}
-            },
-            {
-                "name": "open_patient_record",
-                "description": "根据患者姓名打开患者病历",
-                "parameters": {
-                    "patient_name": {
-                        "type": "string",
-                        "description": "患者姓名 (例如: 黎明, 曾丽)",
-                        "required": True
-                    }
-                }
-            }
-        ]
+        try:
+            # 尝试从EMR服务器获取工具列表
+            response = self.session.get(
+                urljoin(self.base_url, '/mcp/tools'),
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            tools_data = response.json()
 
-        return {
-            "success": True,
-            "tools": tools,
-            "total_tools": len(tools),
-            "service_name": "Med-Aider2 EMR Service",
-            "version": "2.0.0"
-        }
+            if tools_data.get('available', False):
+                logger.info(f"成功从EMR服务器获取 {tools_data.get('count', 0)} 个工具")
+                return {
+                    "success": True,
+                    "tools": tools_data.get('tools', []),
+                    "total_tools": tools_data.get('count', 0),
+                    "service_name": "Med-Aider2 EMR Service",
+                    "version": "2.0.0",
+                    "source": "emr_server"
+                }
+            else:
+                logger.warning("EMR服务器返回工具列表不可用，使用默认工具列表")
+                return self._get_default_tools()
+
+        except requests.exceptions.RequestException as e:
+            logger.warning(f"无法从EMR服务器获取工具列表: {str(e)}，使用默认工具列表")
+            return self._get_default_tools()
+        except Exception as e:
+            logger.error(f"获取工具列表时发生未知错误: {str(e)}，使用默认工具列表")
+            return []
 
 
 # 全局EMR服务实例

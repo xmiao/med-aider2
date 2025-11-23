@@ -43,6 +43,8 @@ class EMRHTTPClient:
         if self.session is None or self.session.closed:
             self.session = aiohttp.ClientSession()
         return self.session
+
+
     
     async def call_api(self, endpoint: str, method: str = "GET", params: Dict = None, data: Dict = None) -> Dict[str, Any]:
         """调用 EMR API"""
@@ -67,38 +69,7 @@ class EMRHTTPClient:
         except Exception as e:
             logger.error(f"❌ EMR API 调用失败 {endpoint}: {e}")
             return {"success": False, "error": f"API 调用失败: {e}"}
-    
-    async def get_available_patients(self) -> List[str]:
-        """获取可用患者列表"""
-        result = await self.call_api("/patients")
-        if result.get("success"):
-            return result.get("patients", [])
-        return []
-    
-    async def get_patient_record(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者完整病历"""
-        return await self.call_api(f"/patients/{patient_id}")
-    
-    async def get_emr_context(self, patient_id: str, page_type: str = "overview") -> Dict[str, Any]:
-        """获取 EMR 页面上下文"""
-        return await self.call_api(f"/patients/{patient_id}/context", params={"page_type": page_type})
-    
-    async def search_patients_by_symptoms(self, symptoms: List[str]) -> Dict[str, Any]:
-        """根据症状搜索患者"""
-        return await self.call_api("/patients/search", method="POST", data={"symptoms": symptoms})
-    
-    async def get_medical_history(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者病史"""
-        return await self.call_api(f"/patients/{patient_id}/history")
-    
-    async def get_treatment_plan(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者治疗计划"""
-        return await self.call_api(f"/patients/{patient_id}/treatment")
-    
-    async def health_check(self) -> Dict[str, Any]:
-        """健康检查"""
-        return await self.call_api("/health")
-    
+
     async def close(self):
         """关闭连接"""
         if self.session and not self.session.closed:
@@ -129,7 +100,6 @@ def get_deepseek_client():
             logger.error(f"❌ 初始化 DeepSeek 客户端失败: {e}")
             raise
     return deepseek_client
-
 
 def convert_mcp_tools_to_deepseek(mcp_tools: List[Tool]) -> List[Dict[str, Any]]:
     """将 MCP 工具列表转换为 DeepSeek 函数调用所需的格式。"""

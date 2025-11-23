@@ -64,10 +64,6 @@ class EMRHTTPClient:
             logger.error(f"❌ EMR API 调用失败 {endpoint}: {e}")
             return {"success": False, "error": f"API 调用失败: {e}"}
 
-    async def health_check(self) -> Dict[str, Any]:
-        """健康检查"""
-        return await self.call_api("/health")
-
     async def get_available_tools(self) -> List[Dict[str, Any]]:
         """获取可用的工具列表"""
         result = await self.call_api("/mcp/tools")

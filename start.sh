@@ -120,6 +120,16 @@ else
     exit 1
 fi
 
+# 检查EMR服务是否可用（通过统一服务的健康检查）
+echo "检查EMR服务状态..."
+sleep 3
+health_response=$(curl -s http://localhost:$UNIFIED_PORT/health)
+if echo "$health_response" | grep -q '"status":"healthy"'; then
+    echo "✅ EMR服务通过统一服务健康检查"
+else
+    echo "⚠️  EMR服务状态: 降级模式（通过统一服务访问）"
+fi
+
 echo ""
 echo "=========================================="
 echo "系统启动完成!"

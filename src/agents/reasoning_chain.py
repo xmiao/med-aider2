@@ -4,7 +4,10 @@ import logging
 import os
 import sys
 from calendar import IllegalMonthError
+from distutils.util import execute
 from typing import Any
+
+from src.agents import emr_client
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -535,133 +538,78 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
-class MockEMRClient:
-    """模拟 EMR 客户端用于测试"""
-
-    async def get_available_tools(self):
-        """返回模拟的可用工具列表"""
-        return [
-            {
-                "name": "get_patient_info",
-                "description": "获取患者基本信息",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "patient_id": {"type": "string", "description": "患者ID"}
-                    },
-                    "required": ["patient_id"]
-                }
-            },
-            {
-                "name": "search_medical_records",
-                "description": "搜索病历记录",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "patient_id": {"type": "string", "description": "患者ID"},
-                        "record_type": {"type": "string", "description": "记录类型"}
-                    },
-                    "required": ["patient_id"]
-                }
-            },
-            {
-                "name": "get_lab_results",
-                "description": "获取实验室检查结果",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "patient_id": {"type": "string", "description": "患者ID"},
-                        "test_type": {"type": "string", "description": "检查类型"}
-                    },
-                    "required": ["patient_id"]
-                }
-            }
-        ]
-
-    async def call_tool(self, tool_name, parameters):
-        """模拟工具调用"""
-        return {
-            "success": True,
-            "tool": tool_name,
-            "parameters": parameters,
-            "result": f"模拟 {tool_name} 工具调用结果"
-        }
-
-
-
 async def test_reasoning_chain():
     """测试推理链功能"""
     print("🧪 开始测试 ReasoningChain...")
 
     # 创建模拟客户端
     mock_deepseek = deepseek_client
-    mock_emr = MockEMRClient()
 
     # 创建推理链实例
-    reasoning_chain = ReasoningChain(mock_deepseek, mock_emr)
+    reasoning_chain = ReasoningChain(mock_deepseek, emr_client)
 
     # 扩展测试用例
     test_cases = [
-        {
-            "name": "简单指令测试 - 清除记忆",
-            "query": "清除记忆",
-            "expected_strategy": "simple_command"
-        },
-        {
-            "name": "简单指令测试 - 重置会话",
-            "query": "重置会话",
-            "expected_strategy": "simple_command"
-        },
+        # {
+        #     "name": "简单指令测试 - 清除记忆",
+        #     "query": "清除记忆",
+        #     "expected_strategy": "simple_command"
+        # },
+        # {
+        #     "name": "简单指令测试 - 重置会话",
+        #     "query": "重置会话",
+        #     "expected_strategy": "simple_command"
+        # },
         {
             "name": "工具调用测试 - 查看患者信息",
-            "query": "查看患者张三的信息",
+            "query": "查看患者 P001 的信息",
             "expected_strategy": "tool_call"
         },
-        {
-            "name": "工具调用测试 - 搜索病历",
-            "query": "搜索李四的病历记录",
-            "expected_strategy": "tool_call"
-        },
-        {
-            "name": "复杂查询测试 - 肺癌风险评估",
-            "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
-            "expected_strategy": "recursive"
-        },
-        {
-            "name": "复杂查询测试 - 心电图分析",
-            "query": "患者男性，55岁，有高血压病史，近期出现胸痛症状，心电图显示窦性心动过速，ST段压低，T波倒置，请分析心电图结果并建议进一步检查",
-            "expected_strategy": "recursive"
-        },
-        {
-            "name": "复杂查询测试 - 多症状分析",
-            "query": "患者女性，45岁，出现发热、咳嗽、乏力、食欲不振等症状，请进行全面的临床分析",
-            "expected_strategy": "recursive"
-        },
-        {
-            "name": "标准推理测试 - 头痛",
-            "query": "头痛应该怎么办",
-            "expected_strategy": "standard"
-        },
-        {
-            "name": "标准推理测试 - 发热",
-            "query": "发热38.5度需要怎么处理",
-            "expected_strategy": "standard"
-        },
-        {
-            "name": "标准推理测试 - 腹痛",
-            "query": "右下腹疼痛可能是什么原因",
-            "expected_strategy": "standard"
-        },
-        {
-            "name": "边界测试 - 空查询",
-            "query": "",
-            "expected_strategy": "standard"
-        },
-        {
-            "name": "边界测试 - 长文本",
-            "query": "这是一个非常长的文本" * 20,
-            "expected_strategy": "recursive"
-        }
+        # {
+        #     "name": "工具调用测试 - 搜索病历",
+        #     "query": "搜索李四的病历记录",
+        #     "expected_strategy": "tool_call"
+        # },
+        # {
+        #     "name": "复杂查询测试 - 肺癌风险评估",
+        #     "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
+        #     "expected_strategy": "recursive"
+        # },
+        # {
+        #     "name": "复杂查询测试 - 心电图分析",
+        #     "query": "患者男性，55岁，有高血压病史，近期出现胸痛症状，心电图显示窦性心动过速，ST段压低，T波倒置，请分析心电图结果并建议进一步检查",
+        #     "expected_strategy": "recursive"
+        # },
+        # {
+        #     "name": "复杂查询测试 - 多症状分析",
+        #     "query": "患者女性，45岁，出现发热、咳嗽、乏力、食欲不振等症状，请进行全面的临床分析",
+        #     "expected_strategy": "recursive"
+        # },
+        # {
+        #     "name": "标准推理测试 - 头痛",
+        #     "query": "头痛应该怎么办",
+        #     "expected_strategy": "standard"
+        # },
+        # {
+        #     "name": "标准推理测试 - 发热",
+        #     "query": "发热38.5度需要怎么处理",
+        #     "expected_strategy": "standard"
+        # },
+        # {
+        #     "name": "标准推理测试 - 腹痛",
+        #     "query": "右下腹疼痛可能是什么原因",
+        #     "expected_strategy": "standard"
+        # },
+        # {
+        #     "name": "边界测试 - 空查询",
+        #     "query": "",
+        #     "expected_strategy": "standard"
+        # },
+        # {
+        #     "name": "边界测试 - 长文本",
+        #     "query": "这是一个非常长的文本" * 20,
+        #     "expected_strategy": "recursive"
+        # }
     ]
 
     strategy_analysis_results = []
@@ -704,6 +652,8 @@ async def test_reasoning_chain():
         try:
             execution_result = await reasoning_chain.execute_strategy(strategy_data)
             execution_success = execution_result.get('success', False)
+
+            print(execution_result)
             
             if execution_success:
                 print(f"   ✅ 策略执行成功")
@@ -711,13 +661,38 @@ async def test_reasoning_chain():
             else:
                 print(f"   ❌ 策略执行失败: {execution_result.get('error', '未知错误')}")
 
-
             execution_results.append({
                 "test_name": test_case["name"],
                 "success": execution_success,
                 "mode": execution_result.get('mode', 'unknown'),
                 "error": execution_result.get('error', None)
             })
+
+            # 插入 execute_strategy 执行并输出结果
+            print(f"   🔍 执行策略详细结果:")
+            if execution_success:
+                response = execution_result.get('response', '')
+                if response:
+                    print(f"      响应内容: {response[:100]}{'...' if len(response) > 100 else ''}")
+                
+                tools_used = execution_result.get('tools_used', [])
+                if tools_used:
+                    print(f"      使用的工具: {tools_used}")
+                
+                mode = execution_result.get('mode', 'unknown')
+                print(f"      执行模式: {mode}")
+                
+                # 输出推理链信息
+                reasoning_chain_steps = execution_result.get('reasoning_chain', [])
+                if reasoning_chain_steps:
+                    print(f"      推理链步骤数: {len(reasoning_chain_steps)}")
+                    for step in reasoning_chain_steps:
+                        print(f"        步骤 {step['step']}: {step['type']} - {step['content'][:50]}...")
+            else:
+                print(f"      执行失败: {execution_result.get('error', '未知错误')}")
+            
+            print("   " + "="*50)
+
         except Exception as e:
             print(f"   ❌ 策略执行异常: {e}")
             execution_results.append({

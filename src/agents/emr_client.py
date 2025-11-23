@@ -101,23 +101,23 @@ if __name__ == "__main__":
         """运行自包含测试"""
         print("🧪 开始 EMR HTTP 客户端自包含测试...")
         
-        client = EMRHTTPClient(base_url="http://localhost:8001")
+        emr_client = EMRHTTPClient(base_url="http://localhost:8001")
         
         try:
             # 测试 1: 基本连接测试
             print("\n1️⃣ 测试基本连接...")
-            tools = await client.get_available_tools()
+            tools = await emr_client.get_available_tools()
             print(f"   ✅ 连接成功，获取到 {len(tools)} 个工具")
             
             # 测试 2: 获取患者列表
             print("\n2️⃣ 测试获取患者列表...")
-            patients = await client.get_available_patients()
+            patients = await emr_client.get_available_patients()
             print(f"   ✅ 获取到 {len(patients)} 个患者: {patients}")
             
             if patients:
                 # 测试 3: 获取患者记录
                 print(f"\n3️⃣ 测试获取患者记录 (ID: {patients[0]})...")
-                record = await client.get_patient_record(patients[0])
+                record = await emr_client.get_patient_record(patients[0])
                 if record.get('success'):
                     patient_info = record.get('record', {}).get('patient_info', {})
                     print(f"   ✅ 成功获取患者记录: {patient_info.get('name', '未知')}")
@@ -126,7 +126,7 @@ if __name__ == "__main__":
                 
                 # 测试 4: 获取 EMR 上下文
                 print(f"\n4️⃣ 测试获取 EMR 上下文 (ID: {patients[0]})...")
-                context = await client.get_emr_context(patients[0])
+                context = await emr_client.get_emr_context(patients[0])
                 if context.get('success'):
                     print(f"   ✅ 成功获取 EMR 上下文")
                 else:
@@ -134,7 +134,7 @@ if __name__ == "__main__":
                 
                 # 测试 5: 直接调用工具
                 print(f"\n5️⃣ 测试直接调用工具 (ID: {patients[0]})...")
-                medical_history = await client.call_tool("get_medical_history", {"patient_id": patients[0]})
+                medical_history = await emr_client.call_tool("get_medical_history", {"patient_id": patients[0]})
                 if medical_history.get('success'):
                     print(f"   ✅ 成功获取医疗史")
                 else:
@@ -142,7 +142,7 @@ if __name__ == "__main__":
             
             # 测试 6: 错误处理
             print(f"\n6️⃣ 测试错误处理...")
-            invalid_result = await client.get_patient_record("INVALID_PATIENT_999")
+            invalid_result = await emr_client.get_patient_record("INVALID_PATIENT_999")
             if not invalid_result.get('success'):
                 print(f"   ✅ 错误处理正常: {invalid_result.get('error')}")
             else:
@@ -157,7 +157,7 @@ if __name__ == "__main__":
             sys.exit(1)
         
         finally:
-            await client.close()
+            await emr_client.close()
     
     # 运行测试
     try:

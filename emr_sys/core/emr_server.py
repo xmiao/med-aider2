@@ -709,10 +709,8 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "test":
         test_mcp_server()
     elif len(sys.argv) > 1 and sys.argv[1] == "run":
-        print("🚀 启动优化版MCP EMR服务器...")
+        # 静默启动MCP服务器，不打印任何输出
         asyncio.run(run_mcp_server())
     else:
-        print("用法:")
-        print("  python emr_server.py test  - 测试服务器功能")
-        print("  python emr_server.py run   - 运行MCP服务器")
-        test_mcp_server()
+        # 默认运行MCP服务器
+        asyncio.run(run_mcp_server())

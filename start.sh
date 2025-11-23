@@ -91,71 +91,46 @@ check_service_health() {
 }
 
 # 设置端口
-AIDER2_PORT=8000
-EMR_SYS_PORT=8001
+UNIFIED_PORT=8000
+EMR_PORT=8001
 
 # 检查并释放端口
-kill_port_process $AIDER2_PORT "Med-Aider2"
-kill_port_process $EMR_SYS_PORT "EMR系统"
+kill_port_process $UNIFIED_PORT "统一服务"
+kill_port_process $EMR_PORT "EMR服务"
 
 echo ""
 echo "=========================================="
-echo "启动 Med-Aider2 系统..."
+echo "启动 Med-Aider2 统一服务..."
 echo "=========================================="
 
-# 启动 Med-Aider2 系统
-echo "启动 Med-Aider2 API 服务器 (端口: $AIDER2_PORT)..."
-export PORT=$AIDER2_PORT
-python main.py &
+# 启动统一服务
+echo "启动 Med-Aider2 统一服务 (端口: $UNIFIED_PORT)..."
+export PORT=$UNIFIED_PORT
+python emr_sys/start_service.py &
 
-# 等待服务器启动
-echo "等待 Med-Aider2 服务器启动..."
-sleep 3
+# 等待服务启动
+echo "等待统一服务启动..."
+sleep 5
 
-# 检查 Med-Aider2 服务器是否启动成功
-if check_service_health $AIDER2_PORT "Med-Aider2"; then
-    echo "✅ Med-Aider2 服务器启动成功: http://localhost:$AIDER2_PORT"
+# 检查统一服务是否启动成功
+if check_service_health $UNIFIED_PORT "统一服务"; then
+    echo "✅ Med-Aider2 统一服务启动成功: http://localhost:$UNIFIED_PORT"
 else
-    echo "❌ Med-Aider2 服务器启动失败"
+    echo "❌ 统一服务启动失败"
     exit 1
 fi
-
-echo ""
-echo "=========================================="
-echo "启动 EMR 系统..."
-echo "=========================================="
-
-# 启动 EMR 系统
-echo "启动 EMR 系统 (端口: $EMR_SYS_PORT)..."
-cd emr_sys
-export PORT=$EMR_SYS_PORT
-python start_service.py &
-
-# 等待 EMR 系统启动
-echo "等待 EMR 系统启动..."
-sleep 3
-
-# 检查 EMR 系统是否启动成功
-if check_service_health $EMR_SYS_PORT "EMR系统"; then
-    echo "✅ EMR 系统启动成功: http://localhost:$EMR_SYS_PORT"
-else
-    echo "❌ EMR 系统启动失败"
-    exit 1
-fi
-
-cd ..
 
 echo ""
 echo "=========================================="
 echo "系统启动完成!"
 echo "=========================================="
 echo ""
-echo "✅ Med-Aider2 智能体系统: http://localhost:$AIDER2_PORT"
-echo "✅ EMR 电子病历系统: http://localhost:$EMR_SYS_PORT"
+echo "✅ Med-Aider2 统一服务: http://localhost:$UNIFIED_PORT"
 echo ""
 echo "API文档:"
-echo "- Med-Aider2: http://localhost:$AIDER2_PORT/docs"
-echo "- EMR 系统: http://localhost:$EMR_SYS_PORT/docs"
+echo "- 统一服务: http://localhost:$UNIFIED_PORT/docs"
+echo "- EMR 服务: http://localhost:$UNIFIED_PORT/emr/*"
+echo "- MCP 工具: http://localhost:$UNIFIED_PORT/mcp/*"
 echo ""
 echo "测试CLI:"
 echo "source $VENV_PATH/bin/activate && python -m src.core.cli interactive"

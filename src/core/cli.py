@@ -337,35 +337,24 @@ def interactive(ctx, stream):
                     
                     # 处理智能体响应
                     if response_text:
-                        # 检查响应是否包含多个思考块（基于观察到的输出格式）
-                        if "🧠 思考过程" in response_text and "💡 核心答案" in response_text and "💡 最终答案" in response_text:
-                            # 分离思考过程、核心答案和最终答案
-                            think_start = response_text.find("🧠 思考过程")
-                            core_start = response_text.find("💡 核心答案")
-                            final_start = response_text.find("💡 最终答案")
+                        # 检查响应是否包含思考过程标记
+                        if "<think>" in response_text and "</think>" in response_text:
+                            # 分离思考过程和最终答案
+                            think_start = response_text.find("<think>")
+                            think_end = response_text.find("</think>")
                             
-                            if think_start != -1 and core_start != -1 and final_start != -1:
+                            if think_start != -1 and think_end != -1:
                                 # 提取思考过程
-                                thinking_process = response_text[think_start:core_start].strip()
+                                thinking_process = response_text[think_start + len("<think>"):think_end].strip()
                                 
-                                # 提取核心答案
-                                core_answer = response_text[core_start:final_start].strip()
-                                
-                                # 提取最终答案
-                                final_answer = response_text[final_start:].strip()
+                                # 提取最终答案（思考过程之后的内容）
+                                final_answer = response_text[think_end + len("</think>"):].strip()
                                 
                                 # 显示思考过程
                                 console.print(Panel(
                                     Markdown(thinking_process),
                                     title="[bold yellow]🧠 思考过程[/bold yellow]",
                                     border_style="yellow"
-                                ))
-                                
-                                # 显示核心答案
-                                console.print(Panel(
-                                    Markdown(core_answer),
-                                    title="[bold cyan]💡 核心答案[/bold cyan]",
-                                    border_style="cyan"
                                 ))
                                 
                                 # 显示最终答案

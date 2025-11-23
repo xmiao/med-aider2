@@ -1,6 +1,12 @@
+import asyncio
 import json
 import logging
+import os
+import sys
 from typing import Any
+
+# 添加项目根目录到 Python 路径
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from src.core.config import config
 from src.utils.helpers import *
@@ -71,11 +77,20 @@ class ReasoningChain:
                     "strategy": "simple_command"
                 }
 
-        # 2. 检查是否需要递归分析
-        if any(keyword in message_lower for keyword in self.recursive_keywords) or len(message) > 200:
+        # 2. 检查是否需要递归分析（优先于工具调用）
+        # 复杂临床场景：包含多个症状、体征、检查建议等
+        is_complex_clinical = (
+                len(message) > 80 or  # 长文本
+                any(keyword in message_lower for keyword in self.recursive_keywords) or  # 复杂关键词
+                ("患者" in message and "症状" in message) or  # 患者症状描述
+                ("建议" in message and "检查" in message) or  # 检查建议
+                ("诊断" in message and "治疗" in message)  # 诊断治疗
+        )
+
+        if is_complex_clinical:
             return {
                 "success": True,
-                "response": "🔄 检测到复杂查询，启动递归分析",
+                "response": "🔄 检测到复杂临床查询，启动递归分析",
                 "instruction": "recursive_analysis",
                 "session_id": session_id,
                 "strategy": "recursive"
@@ -124,7 +139,7 @@ class ReasoningChain:
             reasoning_chain.add_step("工具调用", "启动工具调用流程")
             return await self.call_tool_with_llm(user_query, session_id, reasoning_chain)
 
-        elif strategy == "recursive_analysis":
+        elif strategy == "recursive":
             reasoning_chain.add_step("递归分析", "启动递归分析流程")
             return await self.handle_recursive_analysis(user_query, session_id, reasoning_chain)
 
@@ -522,3 +537,191 @@ class ReasoningChain:
                 "error": f"标准临床推理失败: {e}",
                 "session_id": session_id
             }
+
+
+# 模拟客户端类用于测试
+class MockDeepSeekClient:
+    """模拟 DeepSeek 客户端用于测试"""
+
+    class Chat:
+        def __init__(self):
+            self.completions = self
+
+        async def create(self, model=None, messages=None, tools=None, tool_choice=None, temperature=None):
+            # 模拟响应
+            class MockMessage:
+                def __init__(self, content):
+                    self.content = content
+                    self.tool_calls = None
+
+            class MockChoice:
+                def __init__(self, content):
+                    self.message = MockMessage(content)
+
+            class MockResponse:
+                def __init__(self, content):
+                    self.choices = [MockChoice(content)]
+
+            user_message = messages[0]["content"] if messages else ""
+
+            # 根据用户查询返回不同的模拟响应
+            if "简单" in user_message or "清除" in user_message:
+                return MockResponse("这是一个简单的测试响应")
+            elif "复杂" in user_message or "多个" in user_message:
+                return MockResponse("这是一个复杂的测试响应")
+            elif "工具" in user_message or "患者" in user_message:
+                return MockResponse("这是一个工具调用的测试响应")
+            else:
+                return MockResponse("这是一个标准临床推理的测试响应")
+
+    def __init__(self):
+        self.chat = self.Chat()
+
+
+class MockEMRClient:
+    """模拟 EMR 客户端用于测试"""
+
+    async def get_available_tools(self):
+        """返回模拟的可用工具列表"""
+        return [
+            {
+                "name": "get_patient_info",
+                "description": "获取患者基本信息",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "patient_id": {"type": "string", "description": "患者ID"}
+                    },
+                    "required": ["patient_id"]
+                }
+            },
+            {
+                "name": "search_medical_records",
+                "description": "搜索病历记录",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "patient_id": {"type": "string", "description": "患者ID"},
+                        "record_type": {"type": "string", "description": "记录类型"}
+                    },
+                    "required": ["patient_id"]
+                }
+            },
+            {
+                "name": "get_lab_results",
+                "description": "获取实验室检查结果",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "patient_id": {"type": "string", "description": "患者ID"},
+                        "test_type": {"type": "string", "description": "检查类型"}
+                    },
+                    "required": ["patient_id"]
+                }
+            }
+        ]
+
+    async def call_tool(self, tool_name, parameters):
+        """模拟工具调用"""
+        return {
+            "success": True,
+            "tool": tool_name,
+            "parameters": parameters,
+            "result": f"模拟 {tool_name} 工具调用结果"
+        }
+
+
+async def test_reasoning_chain():
+    """测试推理链功能"""
+    print("🧪 开始测试 ReasoningChain...")
+
+    # 创建模拟客户端
+    mock_deepseek = MockDeepSeekClient()
+    mock_emr = MockEMRClient()
+
+    # 创建推理链实例
+    reasoning_chain = ReasoningChain(mock_deepseek, mock_emr)
+
+    # 测试用例
+    test_cases = [
+        {
+            "name": "简单指令测试",
+            "query": "清除记忆",
+            "expected_strategy": "simple_command"
+        },
+        {
+            "name": "工具调用测试",
+            "query": "查看患者张三的信息",
+            "expected_strategy": "tool_call"
+        },
+        {
+            "name": "复杂查询测试",
+            "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
+            "expected_strategy": "recursive"
+        },
+        {
+            "name": "标准推理测试",
+            "query": "头痛应该怎么办",
+            "expected_strategy": "standard"
+        }
+    ]
+
+    for test_case in test_cases:
+        print(f"\n📋 测试: {test_case['name']}")
+        print(f"   查询: {test_case['query']}")
+
+        # 测试策略分析
+        strategy_result = reasoning_chain.analyze_user_query_for_strategy(
+            test_case["query"], "test_session"
+        )
+
+        print(f"   检测策略: {strategy_result['strategy']}")
+        print(f"   预期策略: {test_case['expected_strategy']}")
+
+        # 验证策略是否正确
+        if strategy_result['strategy'] == test_case['expected_strategy']:
+            print("   ✅ 策略分析正确")
+        else:
+            print("   ❌ 策略分析错误")
+
+        # 测试策略执行（使用模拟客户端）
+        strategy_data = {
+            "strategy": strategy_result['strategy'],
+            "user_query": test_case['query'],
+            "session_id": "test_session"
+        }
+
+        try:
+            execution_result = await reasoning_chain.execute_strategy(strategy_data)
+            if execution_result['success']:
+                print(f"   ✅ 策略执行成功")
+                print(f"   响应模式: {execution_result.get('mode', 'unknown')}")
+            else:
+                print(f"   ❌ 策略执行失败: {execution_result.get('error', '未知错误')}")
+        except Exception as e:
+            print(f"   ❌ 策略执行异常: {e}")
+
+    print(f"\n📊 推理链步骤统计:")
+    chain_steps = reasoning_chain.get_current_chain()
+    for step in chain_steps:
+        print(f"   步骤 {step['step']}: {step['type']} - {step['content'][:50]}...")
+
+    print(f"\n🎉 测试完成! 共执行 {len(test_cases)} 个测试用例")
+
+
+def main():
+    """主函数 - 运行测试"""
+    print("🚀 启动 ReasoningChain 测试...")
+
+    # 配置日志
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    )
+
+    # 运行异步测试
+    asyncio.run(test_reasoning_chain())
+
+
+if __name__ == "__main__":
+    main()

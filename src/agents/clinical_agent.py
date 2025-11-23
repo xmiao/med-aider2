@@ -6,7 +6,7 @@
 
 import json
 import logging
-from typing import Any, AsyncGenerator, Dict, List
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import aiohttp
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -101,9 +101,25 @@ class EMRHTTPClient:
 class ReasoningChain:
     """推理链管理"""
 
-    def __init__(self):
+    def __init__(self, deepseek_client=None, emr_client=None):
         self.steps = []
         self.current_step = 0
+        self.deepseek_client = deepseek_client
+        self.emr_client = emr_client
+        
+        # 简单指令映射
+        self.simple_commands = {
+            "清除记忆": "clear_memory",
+            "重置会话": "clear_memory",
+            "查看患者信息": "get_patient_info",
+            "查看推理链": "get_reasoning_chain"
+        }
+
+        # 工具调用关键词
+        self.tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录"]
+
+        # 递归分析关键词
+        self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
 
     def add_step(self, step_type: str, content: str, evidence: List[str] = None):
         """添加推理步骤"""
@@ -181,7 +197,7 @@ class ReasoningChain:
         session_id = strategy_data.get("session_id", "default")
 
         # 创建推理链来统一管理步骤
-        reasoning_chain = ReasoningChain()
+        reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
         reasoning_chain.add_step("策略分析", f"确定处理策略: {strategy}")
 
         if strategy == "simple_command":
@@ -215,17 +231,17 @@ class ReasoningChain:
             }
 
     async def call_tool_with_llm(self, user_query: str, session_id: str = "default",
-                                 reasoning_chain: ReasoningChain = None) -> Dict[str, Any]:
+                                 reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
         """使用LLM调用工具处理用户查询，使用ReasoningChain维护步骤"""
         if reasoning_chain is None:
-            reasoning_chain = ReasoningChain()
+            reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
 
         try:
             # 步骤 A: 从 EMR API 获取可用工具
             logger.info("🔍 正在从 EMR API 获取可用工具...")
             reasoning_chain.add_step("工具发现", "从EMR API获取可用工具列表")
 
-            emr_tools = await self.get_available_tools()
+            emr_tools = await self.emr_client.get_available_tools()
             if not emr_tools:
                 logger.warning("❌ EMR API 没有提供任何工具。")
                 reasoning_chain.add_step("工具发现失败", "EMR API没有提供任何工具")
@@ -345,15 +361,15 @@ class ReasoningChain:
             logger.error(f"❌ 工具调用智能体执行失败: {e}")
             return {"success": False, "error": f"工具调用智能体执行失败: {e}"}
 
-    async def handle_recursive_analysis(self, message: str, session_id: str) -> Dict[str, Any]:
+    async def handle_recursive_analysis(self, message: str, session_id: str, reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
         """处理递归分析任务"""
         logger.info(f"🔄 启动递归分析: {message[:50]}...")
 
-        // todo: 使用
-        reasonchain
-        来维护步骤，代替tasksF
+        if reasoning_chain is None:
+            reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
 
         try:
+            reasoning_chain.add_step("启动递归分析", f"分析复杂查询: {message}")
             # 第一步：任务拆解
             decomposition_prompt = f"""
             请将以下临床查询拆解为具体的执行步骤：
@@ -514,18 +530,15 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
-    // todo: 这是reason
-    chain的一部分，在reson
-    chain
-    中维护步骤。按步骤执行。
-
-    async def handle_standard_reasoning(self, message: str, session_id: str) -> Dict[str, Any]:
+    async def handle_standard_reasoning(self, message: str, session_id: str, reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
         """处理标准临床推理"""
         logger.info(f"🧠 使用标准临床推理: {message[:50]}...")
 
+        if reasoning_chain is None:
+            reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
+
         try:
-            # 创建推理链
-            reasoning_chain = ReasoningChain()
+            reasoning_chain.add_step("启动标准推理", f"分析用户查询: {message}")
 
             # 第一步：问题分析
             reasoning_chain.add_step("问题分析", f"分析用户查询: {message}")

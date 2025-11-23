@@ -1,5 +1,6 @@
 import asyncio
 import os
+
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
@@ -32,14 +33,14 @@ async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "de
     try:
         # 构建消息列表
         messages = []
-        
+
         # 添加系统提示（如果有）
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
-        
+
         # 添加用户提示
         messages.append({"role": "user", "content": user_prompt})
-        
+
         # 调用 DeepSeek API
         response = await deepseek_client.chat.completions.create(
             model=model,
@@ -47,10 +48,10 @@ async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "de
             temperature=0.7,
             max_tokens=2048
         )
-        
+
         # 返回响应内容
         return response.choices[0].message.content
-        
+
     except Exception as e:
         return f"调用 LLM 时出错: {str(e)}"
 
@@ -76,18 +77,18 @@ async def main():
     """
     # 示例系统提示
     system_prompt = "你是一个专业的医疗助手，请用中文回答用户的问题。"
-    
+
     # 示例用户提示
     user_prompt = "请解释一下高血压的常见症状和治疗方法。"
-    
+
     print("正在调用 LLM...")
     print(f"系统提示: {system_prompt}")
     print(f"用户提示: {user_prompt}")
     print("-" * 50)
-    
+
     # 调用 LLM
     response = await call_llm(user_prompt, system_prompt)
-    
+
     print("LLM 响应:")
     print(response)
 

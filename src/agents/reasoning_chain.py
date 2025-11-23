@@ -3,8 +3,7 @@ import json
 import logging
 import os
 import sys
-from calendar import IllegalMonthError
-from typing import Any, List, Dict, Optional
+from typing import Any
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -340,7 +339,7 @@ class ReasoningChain:
             try:
                 decomposition_content = decomposition_response.choices[0].message.content
                 tasks_data = json.loads(decomposition_content)
-                
+
                 # 检查返回的数据结构
                 if isinstance(tasks_data, dict) and "steps" in tasks_data:
                     tasks = tasks_data["steps"]
@@ -457,18 +456,13 @@ class ReasoningChain:
             integration_prompt = f"""
             基于以下任务执行结果，进行综合临床分析：
 
-            原始查询：{message}
+            原始问题：
+            {message}
 
             任务执行结果：
             {json.dumps(execution_results, ensure_ascii=False, indent=2)}
-
-            请提供：
-            1. 综合诊断评估
-            2. 基于证据的治疗建议
-            3. 风险评估和随访计划
-            4. 患者教育要点
-
-            使用SOAP-EB框架组织你的回答。
+            
+            请基于任务执行的结果，简明扼要回答原始问题。
             """
 
             integration_response = await call_llm_with_response(
@@ -578,6 +572,7 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
+
 async def test_reasoning_chain():
     """测试推理链功能"""
     print("🧪 开始测试 ReasoningChain...")
@@ -588,7 +583,7 @@ async def test_reasoning_chain():
     except Exception as e:
         print(f"⚠️  DeepSeek 客户端初始化失败: {e}")
         mock_deepseek = None
-    
+
     try:
         emr_client_instance = EMRHTTPClient(base_url="http://localhost:8001")
     except Exception as e:
@@ -620,11 +615,11 @@ async def test_reasoning_chain():
         #     "query": "搜索黎明的病历记录",
         #     "expected_strategy": "tool_call"
         # },
-        {
-            "name": "复杂查询测试 - 肺癌风险评估",
-            "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
-            "expected_strategy": "recursive"
-        },
+        # {
+        #     "name": "复杂查询测试 - 肺癌风险评估",
+        #     "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
+        #     "expected_strategy": "recursive"
+        # },
         # {
         #     "name": "复杂查询测试 - 心电图分析",
         #     "query": "患者男性，55岁，有高血压病史，近期出现胸痛症状，心电图显示窦性心动过速，ST段压低，T波倒置，请分析心电图结果并建议进一步检查",
@@ -635,11 +630,11 @@ async def test_reasoning_chain():
         #     "query": "患者女性，45岁，出现发热、咳嗽、乏力、食欲不振等症状，请进行全面的临床分析",
         #     "expected_strategy": "recursive"
         # },
-        # {
-        #     "name": "标准推理测试 - 头痛",
-        #     "query": "头痛应该怎么办",
-        #     "expected_strategy": "standard"
-        # },
+        {
+            "name": "标准推理测试 - 头痛",
+            "query": "头痛应该怎么办",
+            "expected_strategy": "standard"
+        },
         # {
         #     "name": "标准推理测试 - 发热",
         #     "query": "发热38.5度需要怎么处理",
@@ -705,7 +700,7 @@ async def test_reasoning_chain():
 
             print(f"   执行结果：")
             print(execution_result)
-            
+
             if execution_success:
                 print(f"   ✅ 策略执行成功")
                 print(f"   响应模式: {execution_result.get('mode', 'unknown')}")
@@ -725,14 +720,14 @@ async def test_reasoning_chain():
                 response = execution_result.get('response', '')
                 if response:
                     print(f"      响应内容: {response}")
-                
+
                 tools_used = execution_result.get('tools_used', [])
                 if tools_used:
                     print(f"      使用的工具: {tools_used}")
-                
+
                 mode = execution_result.get('mode', 'unknown')
                 print(f"      执行模式: {mode}")
-                
+
                 # 输出推理链信息
                 reasoning_chain_steps = execution_result.get('reasoning_chain', [])
                 if reasoning_chain_steps:
@@ -741,8 +736,8 @@ async def test_reasoning_chain():
                         print(f"        步骤 {step['step']}: {step['type']} - {step['content'][:50]}...")
             else:
                 print(f"      执行失败: {execution_result.get('error', '未知错误')}")
-            
-            print("   " + "="*50)
+
+            print("   " + "=" * 50)
 
         except Exception as e:
             print(f"   ❌ 策略执行异常: {e}")
@@ -756,12 +751,14 @@ async def test_reasoning_chain():
     # 生成测试报告
     print(f"\n📊 测试报告:")
     print(f"   总测试用例数: {len(test_cases)}")
-    
+
     strategy_correct_count = sum(1 for r in strategy_analysis_results if r["is_correct"])
-    print(f"   策略分析正确率: {strategy_correct_count}/{len(test_cases)} ({strategy_correct_count/len(test_cases)*100:.1f}%)")
-    
+    print(
+        f"   策略分析正确率: {strategy_correct_count}/{len(test_cases)} ({strategy_correct_count / len(test_cases) * 100:.1f}%)")
+
     execution_success_count = sum(1 for r in execution_results if r["success"])
-    print(f"   策略执行成功率: {execution_success_count}/{len(test_cases)} ({execution_success_count/len(test_cases)*100:.1f}%)")
+    print(
+        f"   策略执行成功率: {execution_success_count}/{len(test_cases)} ({execution_success_count / len(test_cases) * 100:.1f}%)")
 
     print(f"\n📊 推理链步骤统计:")
     chain_steps = reasoning_chain.get_current_chain()

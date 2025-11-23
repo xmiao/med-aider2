@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from src.core.config import config
 from src.utils.helpers import *
+from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
 
@@ -592,44 +593,130 @@ class MockEMRClient:
         }
 
 
+class MockDeepSeekClient:
+    """模拟 DeepSeek 客户端用于测试"""
+    
+    def __init__(self):
+        self.chat = type('MockChat', (), {
+            'completions': type('MockCompletions', (), {
+                'create': self._mock_create
+            })()
+        })()
+    
+    async def _mock_create(self, **kwargs):
+        """模拟聊天完成创建方法"""
+        # 模拟工具调用场景
+        if kwargs.get('tools'):
+            # 如果有工具，模拟工具调用
+            return type('MockResponse', (), {
+                'choices': [type('MockChoice', (), {
+                    'message': type('MockMessage', (), {
+                        'content': None,
+                        'tool_calls': [
+                            type('MockToolCall', (), {
+                                'id': 'call_123',
+                                'function': type('MockFunction', (), {
+                                    'name': 'get_patient_info',
+                                    'arguments': '{"patient_id": "patient_001"}'
+                                })()
+                            })()
+                        ]
+                    })()
+                })()]
+            })()
+        else:
+            # 如果没有工具，直接返回内容
+            return type('MockResponse', (), {
+                'choices': [type('MockChoice', (), {
+                    'message': type('MockMessage', (), {
+                        'content': '这是模拟的 DeepSeek 响应内容，基于用户查询提供临床建议。',
+                        'tool_calls': None
+                    })()
+                })()]
+            })()
+
+
 async def test_reasoning_chain():
     """测试推理链功能"""
     print("🧪 开始测试 ReasoningChain...")
 
     # 创建模拟客户端
-    deepseek_client = ??? //todo: 增加真正的deepseek llm 解析。
+    mock_deepseek = MockDeepSeekClient()
     mock_emr = MockEMRClient()
 
     # 创建推理链实例
     reasoning_chain = ReasoningChain(mock_deepseek, mock_emr)
 
-    # 测试用例
+    # 扩展测试用例
     test_cases = [
         {
-            "name": "简单指令测试",
+            "name": "简单指令测试 - 清除记忆",
             "query": "清除记忆",
             "expected_strategy": "simple_command"
         },
         {
-            "name": "工具调用测试",
+            "name": "简单指令测试 - 重置会话",
+            "query": "重置会话",
+            "expected_strategy": "simple_command"
+        },
+        {
+            "name": "工具调用测试 - 查看患者信息",
             "query": "查看患者张三的信息",
             "expected_strategy": "tool_call"
         },
         {
-            "name": "复杂查询测试",
+            "name": "工具调用测试 - 搜索病历",
+            "query": "搜索李四的病历记录",
+            "expected_strategy": "tool_call"
+        },
+        {
+            "name": "复杂查询测试 - 肺癌风险评估",
             "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
             "expected_strategy": "recursive"
         },
         {
-            "name": "标准推理测试",
+            "name": "复杂查询测试 - 心电图分析",
+            "query": "患者男性，55岁，有高血压病史，近期出现胸痛症状，心电图显示窦性心动过速，ST段压低，T波倒置，请分析心电图结果并建议进一步检查",
+            "expected_strategy": "recursive"
+        },
+        {
+            "name": "复杂查询测试 - 多症状分析",
+            "query": "患者女性，45岁，出现发热、咳嗽、乏力、食欲不振等症状，请进行全面的临床分析",
+            "expected_strategy": "recursive"
+        },
+        {
+            "name": "标准推理测试 - 头痛",
             "query": "头痛应该怎么办",
             "expected_strategy": "standard"
+        },
+        {
+            "name": "标准推理测试 - 发热",
+            "query": "发热38.5度需要怎么处理",
+            "expected_strategy": "standard"
+        },
+        {
+            "name": "标准推理测试 - 腹痛",
+            "query": "右下腹疼痛可能是什么原因",
+            "expected_strategy": "standard"
+        },
+        {
+            "name": "边界测试 - 空查询",
+            "query": "",
+            "expected_strategy": "standard"
+        },
+        {
+            "name": "边界测试 - 长文本",
+            "query": "这是一个非常长的文本" * 20,
+            "expected_strategy": "recursive"
         }
     ]
 
+    strategy_analysis_results = []
+    execution_results = []
+
     for test_case in test_cases:
         print(f"\n📋 测试: {test_case['name']}")
-        print(f"   查询: {test_case['query']}")
+        print(f"   查询: {test_case['query'][:50]}{'...' if len(test_case['query']) > 50 else ''}")
 
         # 测试策略分析
         strategy_result = reasoning_chain.analyze_user_query_for_strategy(
@@ -640,10 +727,19 @@ async def test_reasoning_chain():
         print(f"   预期策略: {test_case['expected_strategy']}")
 
         # 验证策略是否正确
-        if strategy_result['strategy'] == test_case['expected_strategy']:
+        is_correct = strategy_result['strategy'] == test_case['expected_strategy']
+        if is_correct:
             print("   ✅ 策略分析正确")
         else:
             print("   ❌ 策略分析错误")
+
+        strategy_analysis_results.append({
+            "test_name": test_case["name"],
+            "query": test_case["query"],
+            "detected_strategy": strategy_result['strategy'],
+            "expected_strategy": test_case['expected_strategy'],
+            "is_correct": is_correct
+        })
 
         # 测试策略执行（使用模拟客户端）
         strategy_data = {
@@ -654,13 +750,38 @@ async def test_reasoning_chain():
 
         try:
             execution_result = await reasoning_chain.execute_strategy(strategy_data)
-            if execution_result['success']:
+            execution_success = execution_result.get('success', False)
+            
+            if execution_success:
                 print(f"   ✅ 策略执行成功")
                 print(f"   响应模式: {execution_result.get('mode', 'unknown')}")
             else:
                 print(f"   ❌ 策略执行失败: {execution_result.get('error', '未知错误')}")
+                
+            execution_results.append({
+                "test_name": test_case["name"],
+                "success": execution_success,
+                "mode": execution_result.get('mode', 'unknown'),
+                "error": execution_result.get('error', None)
+            })
         except Exception as e:
             print(f"   ❌ 策略执行异常: {e}")
+            execution_results.append({
+                "test_name": test_case["name"],
+                "success": False,
+                "mode": "error",
+                "error": str(e)
+            })
+
+    # 生成测试报告
+    print(f"\n📊 测试报告:")
+    print(f"   总测试用例数: {len(test_cases)}")
+    
+    strategy_correct_count = sum(1 for r in strategy_analysis_results if r["is_correct"])
+    print(f"   策略分析正确率: {strategy_correct_count}/{len(test_cases)} ({strategy_correct_count/len(test_cases)*100:.1f}%)")
+    
+    execution_success_count = sum(1 for r in execution_results if r["success"])
+    print(f"   策略执行成功率: {execution_success_count}/{len(test_cases)} ({execution_success_count/len(test_cases)*100:.1f}%)")
 
     print(f"\n📊 推理链步骤统计:")
     chain_steps = reasoning_chain.get_current_chain()

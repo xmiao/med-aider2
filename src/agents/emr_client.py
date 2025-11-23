@@ -26,7 +26,7 @@ class EMRHTTPClient:
             session = await self._get_session()
             url = f"{self.base_url}{endpoint}"
 
-            logger.info(f"🌐 调用 EMR API: {method} {url}")
+            # logger.info(f"🌐 调用 EMR API: {method} {url}")
 
             if method.upper() == "GET":
                 async with session.get(url, params=params) as response:
@@ -37,7 +37,7 @@ class EMRHTTPClient:
             else:
                 raise ValueError(f"不支持的 HTTP 方法: {method}")
 
-            logger.info(f"✅ EMR API 调用成功: {endpoint}")
+            # logger.info(f"✅ EMR API 调用成功: {endpoint}")
             return result
 
         except Exception as e:

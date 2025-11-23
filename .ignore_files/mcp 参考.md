@@ -161,7 +161,7 @@ async def run_agent(user_query: str):
                     except Exception as e:
                         tool_result_content = f"工具执行出错: {e}"
                     
-                    print(f"  <- 工具返回: {tool_result_content}")
+                    # print(f"  <- 工具返回: {tool_result_content}")
                     messages_for_final_response.append(
                         {
                             "tool_call_id": tool_call.id,
@@ -171,7 +171,7 @@ async def run_agent(user_query: str):
                         }
                     )
                 # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
-                print("\n🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
+                # print("\n🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
                 try:
                     final_response = await deepseek_client.chat.completions.create(
                         model="deepseek-chat",

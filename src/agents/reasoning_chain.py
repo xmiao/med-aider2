@@ -668,6 +668,7 @@ async def test_reasoning_chain():
             execution_result = await reasoning_chain.execute_strategy(strategy_data)
             execution_success = execution_result.get('success', False)
 
+            print(f"   执行结果：")
             print(execution_result)
             
             if execution_success:

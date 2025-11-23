@@ -26,43 +26,7 @@ fi
 echo "激活虚拟环境..."
 source $VENV_PATH/bin/activate
 
-# 检查依赖是否已安装
-if ! python -c "import langchain_openai" &> /dev/null; then
-    echo "安装依赖..."
-    pip install -r requirements.txt
-else
-    echo "依赖已安装"
-fi
-
-# 检查环境变量
-if [ ! -f ".env" ]; then
-    echo "创建环境变量文件..."
-    cp .env.example .env
-    echo "请编辑 .env 文件并设置您的 OPENAI_API_KEY"
-    exit 1
-fi
-
-# 检查API密钥
-if grep -q "your_openai_api_key_here" .env; then
-    echo "警告: 请编辑 .env 文件并设置您的 OPENAI_API_KEY"
-    echo "然后重新运行此脚本"
-    exit 1
-fi
-
 # 设置端口
 PORT=8000
 
-# 启动服务器
-echo ""
-echo "启动API服务器..."
-echo "服务器将在 http://localhost:$PORT 运行"
-echo "API文档: http://localhost:$PORT/docs"
-echo ""
-echo "在另一个终端中运行以下命令测试CLI:"
-echo "source $VENV_PATH/bin/activate && python -m src.cli --api-url http://localhost:$PORT interactive"
-echo ""
-echo "按 Ctrl+C 停止服务器"
-
-# 设置环境变量并启动
-export PORT=$PORT
-python main.py
+uvicorn src.core.api:app --port 8000 --reload

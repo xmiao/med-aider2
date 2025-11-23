@@ -25,7 +25,7 @@ def main():
     uvicorn.run(
         "src.core.api:app",
         host=config.HOST,
-        port=config.PORT,
+        port=8000,
         reload=True
     )
 

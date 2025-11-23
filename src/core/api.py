@@ -9,6 +9,7 @@ Med-Aider2 RESTful API 服务模块
 - /config: 系统配置信息
 """
 
+import asyncio
 import json
 import logging
 from typing import Optional, Dict
@@ -173,7 +174,8 @@ async def async_chat_with_agent(request: ChatRequest):
     logger.info(f"处理异步聊天请求 - 会话: {request.session_id}")
 
     try:
-        result = await agent_instance.async_chat(
+        # 使用同步聊天方法，因为当前实现已经是异步的
+        result = sync_chat(
             message=request.message,
             session_id=request.session_id
         )
@@ -187,17 +189,17 @@ async def async_chat_with_agent(request: ChatRequest):
                 timestamp=result["timestamp"]
             )
         else:
-            logger.error(f"异步智能体处理失败: {result['error']}")
+            logger.error(f"智能体处理失败: {result['error']}")
             raise HTTPException(
                 status_code=500,
-                detail=f"异步智能体处理失败: {result['error']}"
+                detail=f"智能体处理失败: {result['error']}"
             )
 
     except Exception as e:
-        logger.error(f"异步服务器内部错误: {str(e)}")
+        logger.error(f"服务器内部错误: {str(e)}")
         raise HTTPException(
             status_code=500,
-            detail=f"异步服务器内部错误: {str(e)}"
+            detail=f"服务器内部错误: {str(e)}"
         )
 
 
@@ -217,11 +219,27 @@ async def stream_chat_with_agent(request: ChatRequest):
     logger.info(f"处理流式聊天请求 - 会话: {request.session_id}")
 
     async def generate_stream():
-        """生成真正的流式响应"""
+        """生成流式响应"""
         try:
-            # 使用agent的流式聊天方法
-            async for event in agent_instance.stream_chat(request.message, request.session_id):
-                yield f"data: {json.dumps(event)}\n\n"
+            # 使用同步聊天方法并模拟流式输出
+            result = sync_chat(
+                message=request.message,
+                session_id=request.session_id
+            )
+            
+            if result["success"]:
+                # 模拟流式输出 - 将响应分成多个部分
+                response_text = result["response"]
+                words = response_text.split()
+                
+                for i, word in enumerate(words):
+                    yield f"data: {json.dumps({'type': 'token', 'content': word + ' ', 'index': i})}\n\n"
+                    await asyncio.sleep(0.05)  # 模拟延迟
+                
+                yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"
+            else:
+                yield f"data: {json.dumps({'type': 'error', 'content': result.get('error', '未知错误')})}\n\n"
+                yield f"data: {json.dumps({'type': 'end', 'success': False})}\n\n"
 
         except Exception as e:
             logger.error(f"流式聊天处理失败: {str(e)}")
@@ -256,7 +274,9 @@ async def clear_memory(request: ClearMemoryRequest):
     logger.info(f"清除记忆请求 - 会话: {request.session_id}")
 
     try:
-        success = agent_instance.clear_memory(request.session_id)
+        # 使用全局智能体实例清除会话
+        from src.agents.clinical_agent import enhanced_agent_instance
+        success = enhanced_agent_instance.clear_session(request.session_id)
 
         if success:
             logger.info(f"记忆清除成功 - 会话: {request.session_id}")
@@ -296,8 +316,14 @@ async def get_memory_info(session_id: str = "default"):
     logger.info(f"获取记忆信息 - 会话: {session_id}")
 
     try:
-        memory_info = agent_instance.get_memory_info(session_id)
-        return MemoryInfoResponse(**memory_info)
+        from src.agents.clinical_agent import enhanced_agent_instance
+        memory_info = enhanced_agent_instance.get_session_info(session_id)
+        return MemoryInfoResponse(
+            session_id=session_id,
+            memory_length=memory_info.get("message_count", 0),
+            has_memory=memory_info.get("message_count", 0) > 0,
+            total_messages=memory_info.get("message_count", 0)
+        )
     except Exception as e:
         logger.error(f"获取记忆信息失败: {str(e)}")
         raise HTTPException(

@@ -1,12 +1,14 @@
 """
 统一的临床智能体模块
 整合原有的临床推理、分析和链式推理功能
+支持通过EMR服务API调用工具完成临床对话
 """
 
 import logging
 import asyncio
 import httpx
 import json
+import aiohttp
 from typing import Dict, Any, List, Optional, AsyncGenerator
 from openai import AsyncOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -19,10 +21,87 @@ from src.utils.optimizations import (
 )
 from src.models.patient import PatientRecord
 from src.services.emr.emr_service import get_emr_service
-# from emr_sys.core.emr_server import get_emr_server
 from src.utils.helpers import *
 
 logger = logging.getLogger(__name__)
+
+
+class EMRHTTPClient:
+    """EMR HTTP API 客户端类"""
+
+    def __init__(self, base_url: str = "http://localhost:8001"):
+        """初始化 EMR HTTP 客户端"""
+        self.base_url = base_url
+        self.session = None
+
+    async def _get_session(self) -> aiohttp.ClientSession:
+        """获取或创建 aiohttp 会话"""
+        if self.session is None or self.session.closed:
+            self.session = aiohttp.ClientSession()
+        return self.session
+
+    async def call_api(self, endpoint: str, method: str = "GET", params: Dict = None, data: Dict = None) -> Dict[str, Any]:
+        """调用 EMR API"""
+        try:
+            session = await self._get_session()
+            url = f"{self.base_url}{endpoint}"
+
+            logger.info(f"🌐 调用 EMR API: {method} {url}")
+
+            if method.upper() == "GET":
+                async with session.get(url, params=params) as response:
+                    result = await response.json()
+            elif method.upper() == "POST":
+                async with session.post(url, json=data) as response:
+                    result = await response.json()
+            else:
+                raise ValueError(f"不支持的 HTTP 方法: {method}")
+
+            logger.info(f"✅ EMR API 调用成功: {endpoint}")
+            return result
+
+        except Exception as e:
+            logger.error(f"❌ EMR API 调用失败 {endpoint}: {e}")
+            return {"success": False, "error": f"API 调用失败: {e}"}
+
+    async def health_check(self) -> Dict[str, Any]:
+        """健康检查"""
+        return await self.call_api("/health")
+
+    async def get_available_tools(self) -> List[Dict[str, Any]]:
+        """获取可用的工具列表"""
+        result = await self.call_api("/mcp/tools")
+        return result.get("tools", [])
+
+    async def call_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """调用工具"""
+        return await self.call_api("/mcp/call_tool", method="POST", data={
+            "tool_name": tool_name,
+            "arguments": arguments
+        })
+
+    async def get_patient_record(self, patient_id: str) -> Dict[str, Any]:
+        """获取患者记录"""
+        return await self.call_tool("get_patient_record", {"patient_id": patient_id})
+
+    async def get_emr_context(self, patient_id: str, page_type: str = "overview") -> Dict[str, Any]:
+        """获取EMR上下文"""
+        return await self.call_tool("get_emr_page_context", {
+            "patient_id": patient_id,
+            "page_type": page_type
+        })
+
+    async def get_available_patients(self) -> List[str]:
+        """获取可用患者列表"""
+        result = await self.call_tool("get_available_patients", {})
+        if result.get("success"):
+            return result.get("available_patients", [])
+        return []
+
+    async def close(self):
+        """关闭连接"""
+        if self.session and not self.session.closed:
+            await self.session.close()
 
 
 class ReasoningChain:
@@ -259,6 +338,173 @@ class ConversationManager:
         return datetime.now().isoformat()
 
 
+class ToolCallManager:
+    """工具调用管理器"""
+    
+    def __init__(self):
+        self.emr_client = EMRHTTPClient()
+        self.deepseek_client = None
+    
+    async def _get_deepseek_client(self):
+        """获取DeepSeek客户端"""
+        if self.deepseek_client is None:
+            try:
+                self.deepseek_client = AsyncOpenAI(
+                    api_key=config.DEEPSEEK_API_KEY,
+                    base_url=config.DEEPSEEK_BASE_URL
+                )
+            except Exception as e:
+                logger.error(f"初始化DeepSeek客户端失败: {str(e)}")
+                return None
+        return self.deepseek_client
+    
+    async def get_available_tools(self) -> List[Dict[str, Any]]:
+        """获取可用的工具列表"""
+        try:
+            tools = await self.emr_client.get_available_tools()
+            logger.info(f"✅ 获取到 {len(tools)} 个可用工具")
+            return tools
+        except Exception as e:
+            logger.error(f"❌ 获取工具列表失败: {e}")
+            return []
+    
+    async def call_tool_with_llm(self, user_query: str, session_id: str = "default") -> Dict[str, Any]:
+        """
+        使用LLM调用工具处理用户查询
+        
+        Args:
+            user_query: 用户查询
+            session_id: 会话ID
+            
+        Returns:
+            智能体响应
+        """
+        try:
+            # 步骤 A: 从 EMR API 获取可用工具
+            logger.info("🔍 正在从 EMR API 获取可用工具...")
+            emr_tools = await self.get_available_tools()
+            
+            if not emr_tools:
+                logger.warning("❌ EMR API 没有提供任何工具。")
+                return {"success": False, "error": "EMR API 没有提供任何工具"}
+            
+            logger.info(f"✅ 发现 {len(emr_tools)} 个工具: {[t['name'] for t in emr_tools]}")
+            
+            # 将 EMR API 工具转换为 DeepSeek 函数调用格式
+            http_tools = []
+            for tool in emr_tools:
+                http_tool = {
+                    "type": "function",
+                    "function": {
+                        "name": tool["name"],
+                        "description": tool["description"],
+                        "parameters": tool["parameters"]
+                    }
+                }
+                http_tools.append(http_tool)
+            
+            # 步骤 B: 让 DeepSeek 决定调用哪些工具
+            logger.info(f"🤖 正在向 DeepSeek 发送查询: \"{user_query}\"")
+            try:
+                client = await self._get_deepseek_client()
+                if not client:
+                    return {"success": False, "error": "DeepSeek客户端初始化失败"}
+                
+                response = await client.chat.completions.create(
+                    model=config.AGENT_MODEL,
+                    messages=[{"role": "user", "content": user_query}],
+                    tools=http_tools,
+                    tool_choice="auto",
+                )
+            except Exception as e:
+                logger.error(f"❌ 调用 DeepSeek API 失败: {e}")
+                return {"success": False, "error": f"DeepSeek API 调用失败: {e}"}
+            
+            response_message = response.choices[0].message
+            tool_calls = response_message.tool_calls
+            
+            # 步骤 C: 执行工具调用
+            if tool_calls:
+                logger.info(f"🛠️  DeepSeek 决定调用 {len(tool_calls)} 个工具...")
+                
+                messages_for_final_response = [
+                    {"role": "user", "content": user_query},
+                    response_message,
+                ]
+                
+                for tool_call in tool_calls:
+                    tool_name = tool_call.function.name
+                    
+                    # 安全解析 JSON 参数
+                    try:
+                        tool_args = json.loads(tool_call.function.arguments)
+                    except json.JSONDecodeError:
+                        logger.error(f"❌ 解析工具参数失败: {tool_call.function.arguments}")
+                        continue
+                    
+                    logger.info(f"  -> 调用工具: {tool_name} (参数: {tool_args})")
+                    
+                    try:
+                        # 调用对应的 EMR API 方法
+                        result = await self.emr_client.call_tool(tool_name, tool_args)
+                        tool_result_content = json.dumps(result, ensure_ascii=False, indent=2)
+                    except Exception as e:
+                        tool_result_content = f"工具执行出错: {e}"
+                    
+                    logger.info(f"  <- 工具返回: {tool_result_content}")
+                    messages_for_final_response.append(
+                        {
+                            "tool_call_id": tool_call.id,
+                            "role": "tool",
+                            "name": tool_name,
+                            "content": tool_result_content,
+                        }
+                    )
+                
+                # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
+                logger.info("🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
+                try:
+                    client = await self._get_deepseek_client()
+                    final_response = await client.chat.completions.create(
+                        model=config.AGENT_MODEL,
+                        messages=messages_for_final_response,
+                    )
+                    final_answer = final_response.choices[0].message.content
+                    
+                    return {
+                        "success": True,
+                        "response": final_answer,
+                        "tools_used": [tc.function.name for tc in tool_calls],
+                        "raw_tool_results": [msg["content"] for msg in messages_for_final_response if msg.get("role") == "tool"],
+                        "session_id": session_id,
+                        "mode": "emr_api"
+                    }
+                    
+                except Exception as e:
+                    logger.error(f"❌ 生成最终答案时调用 DeepSeek API 失败: {e}")
+                    return {"success": False, "error": f"生成最终答案失败: {e}"}
+            
+            else:
+                # 没有工具调用，直接返回 DeepSeek 的回答
+                logger.info("📝 DeepSeek 直接回答，无需工具调用")
+                return {
+                    "success": True,
+                    "response": response_message.content,
+                    "tools_used": [],
+                    "direct_response": True,
+                    "session_id": session_id,
+                    "mode": "direct"
+                }
+                
+        except Exception as e:
+            logger.error(f"❌ 工具调用智能体执行失败: {e}")
+            return {"success": False, "error": f"工具调用智能体执行失败: {e}"}
+    
+    async def close(self):
+        """关闭连接"""
+        await self.emr_client.close()
+
+
 class InstructionHandler:
     """指令处理器"""
     
@@ -271,23 +517,13 @@ class InstructionHandler:
             "查看推理链": "get_reasoning_chain"
         }
         self.emr_service = get_emr_service()
-        self.mcp_client = None
-
-    async def _get_mcp_client(self):
-        """获取MCP客户端"""
-        if self.mcp_client is None:
-            try:
-                from src.services.mcp.emr_mcp_client import get_mcp_client
-                self.mcp_client = await get_mcp_client()
-            except Exception as e:
-                logger.error(f"初始化MCP客户端失败: {str(e)}")
-                return None
-        return self.mcp_client
+        self.tool_manager = ToolCallManager()
     
     def detect_and_execute_instruction(self, message: str, session_id: str) -> Optional[Dict[str, Any]]:
-        """检测并执行指令 - 使用MCP方式"""
+        """检测并执行指令"""
         message_lower = message.lower().strip()
-
+        
+        # 检查简单指令
         for cmd_key, cmd_action in self.simple_commands.items():
             if cmd_key in message_lower:
                 return {
@@ -296,70 +532,35 @@ class InstructionHandler:
                     "instruction": cmd_action,
                     "session_id": session_id
                 }
-
+        
+        # 检查是否需要工具调用
+        tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录"]
+        if any(keyword in message_lower for keyword in tool_keywords):
+            return {
+                "success": True,
+                "response": "🔧 检测到需要工具调用的查询",
+                "instruction": "use_tools",
+                "session_id": session_id
+            }
+        
         return None
     
-    async def execute_mcp_instruction(self, instruction_data: Dict[str, Any]) -> Dict[str, Any]:
-        """执行MCP指令"""
+    async def execute_instruction(self, instruction_data: Dict[str, Any]) -> Dict[str, Any]:
+        """执行指令"""
         instruction = instruction_data.get("instruction")
         
-        if instruction == "open_patient_record":
-            patient_name = instruction_data.get("patient_name")
-            if not patient_name:
+        if instruction == "use_tools":
+            user_query = instruction_data.get("user_query")
+            session_id = instruction_data.get("session_id", "default")
+            
+            if not user_query:
                 return {
                     "success": False,
-                    "error": "未指定患者姓名"
+                    "error": "未指定用户查询"
                 }
             
-            try:
-                # 直接使用EMR服务器，避免MCP连接问题
-                from emr_sys.core.emr_server import MCPEMRServer
-                emr_server = MCPEMRServer()
-                
-                result = emr_server.open_patient_record(patient_name)
-                
-                if result.get("success"):
-                    patient_record = result.get("patient_record", {})
-                    record_data = patient_record.get("record", {})
-                    
-                    response = f"""
-## 📋 患者病历信息
-
-### 👤 基本信息
-- **姓名**: {record_data.get('name', '未知')}
-- **年龄**: {record_data.get('age', '未知')}
-- **性别**: {record_data.get('gender', '未知')}
-
-### 🩺 当前就诊信息
-- **主诉**: {record_data.get('current_visit', {}).get('chief_complaint', '未知')}
-- **症状**: {', '.join(record_data.get('current_visit', {}).get('symptoms', [])) if record_data.get('current_visit', {}).get('symptoms') else '无'}
-- **生命体征**: {record_data.get('current_visit', {}).get('vital_signs', {})}
-
-### 📊 诊断与治疗
-- **初步诊断**: {record_data.get('assessment', {}).get('primary_diagnosis', '未知')}
-- **治疗计划**: {record_data.get('treatment_plan', {}).get('medications', [])}
-
-### 📝 病史摘要
-{record_data.get('medical_history', {}).get('summary', '无显著病史')}
-"""
-                    return {
-                        "success": True,
-                        "response": response,
-                        "patient_record": record_data
-                    }
-                else:
-                    return {
-                        "success": False,
-                        "error": result.get("error", "打开患者病历失败"),
-                        "available_patients": result.get("available_patients", [])
-                    }
-                    
-            except Exception as e:
-                logger.error(f"执行指令失败: {str(e)}")
-                return {
-                    "success": False,
-                    "error": f"执行指令失败: {str(e)}"
-                }
+            # 使用工具调用管理器处理
+            return await self.tool_manager.call_tool_with_llm(user_query, session_id)
         
         return {
             "success": False,
@@ -420,6 +621,35 @@ class ClinicalAgent:
             # 1. 检查是否是简单指令，如果是则直接执行
             simple_action_result = self.instruction_handler.detect_and_execute_instruction(message, session_id)
             if simple_action_result:
+                if simple_action_result.get("instruction") == "use_tools":
+                    # 异步执行工具调用
+                    import asyncio
+                    try:
+                        # 检查是否已经有运行的事件循环
+                        loop = asyncio.get_event_loop()
+                        if loop.is_running():
+                            # 如果事件循环正在运行，使用run_coroutine_threadsafe
+                            import concurrent.futures
+                            with concurrent.futures.ThreadPoolExecutor() as executor:
+                                future = executor.submit(
+                                    asyncio.run, 
+                                    self.instruction_handler.execute_instruction({
+                                        "instruction": "use_tools",
+                                        "user_query": message,
+                                        "session_id": session_id
+                                    })
+                                )
+                                return future.result()
+                        else:
+                            # 如果事件循环没有运行，直接使用asyncio.run
+                            return asyncio.run(self.instruction_handler.execute_instruction({
+                                "instruction": "use_tools",
+                                "user_query": message,
+                                "session_id": session_id
+                            }))
+                    except Exception as e:
+                        logger.error(f"异步执行工具调用失败: {str(e)}")
+                        return self.conversation_manager.build_error_response(f"工具调用失败: {str(e)}", session_id)
                 return simple_action_result
             
             # 2. 确保会话存在

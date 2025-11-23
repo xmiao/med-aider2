@@ -4,7 +4,7 @@
 """
 
 from typing import Dict, List, Optional
-from src.mcp_tools import call_mcp_tool, get_available_patients
+import re
 
 
 def get_patient_id_by_name(patient_name: str, available_patients: List[str]) -> Optional[str]:
@@ -16,13 +16,11 @@ def get_patient_id_by_name(patient_name: str, available_patients: List[str]) -> 
         # 如果没有指定患者，使用第一个可用患者作为默认
         return available_patients[0]
     
-    # 搜索匹配的患者
+    # 简化的患者匹配逻辑
     for patient_id in available_patients:
-        patient_result = call_mcp_tool("get_patient_record", patient_id=patient_id)
-        if patient_result.get("success"):
-            patient_record = patient_result["record"]
-            if patient_name.lower() in patient_record.get('name', '').lower():
-                return patient_id
+        # 假设患者ID包含姓名信息
+        if patient_name.lower() in patient_id.lower():
+            return patient_id
     return None
 
 

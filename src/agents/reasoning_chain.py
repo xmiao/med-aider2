@@ -1,0 +1,524 @@
+import json
+import logging
+from typing import Any
+
+from src.core.config import config
+from src.utils.helpers import *
+
+logger = logging.getLogger(__name__)
+
+
+class ReasoningChain:
+    """推理链管理"""
+
+    def __init__(self, deepseek_client=None, emr_client=None):
+        self.steps = []
+        self.current_step = 0
+        self.deepseek_client = deepseek_client
+        self.emr_client = emr_client
+
+        # 简单指令映射
+        self.simple_commands = {
+            "清除记忆": "clear_memory",
+            "重置会话": "clear_memory",
+            "查看患者信息": "get_patient_info",
+            "查看推理链": "get_reasoning_chain"
+        }
+
+        # 工具调用关键词
+        self.tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录"]
+
+        # 递归分析关键词
+        self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
+
+    def add_step(self, step_type: str, content: str, evidence: List[str] = None):
+        """添加推理步骤"""
+        self.steps.append({
+            "step": self.current_step,
+            "type": step_type,
+            "content": content,
+            "evidence": evidence or [],
+            "timestamp": self._get_timestamp()
+        })
+        self.current_step += 1
+
+    def get_current_chain(self) -> List[Dict]:
+        """获取当前推理链"""
+        return self.steps
+
+    def clear(self):
+        """清空推理链"""
+        self.steps = []
+        self.current_step = 0
+
+    def _get_timestamp(self) -> str:
+        """获取时间戳"""
+        from datetime import datetime
+        return datetime.now().isoformat()
+
+    def analyze_user_query_for_strategy(self, message: str, session_id: str) -> Dict[str, Any]:
+        """分析用户查询，决定处理策略"""
+        message_lower = message.lower().strip()
+
+        # 1. 检查简单指令
+        for cmd_key, cmd_action in self.simple_commands.items():
+            if cmd_key in message_lower:
+                return {
+                    "success": True,
+                    "response": f"✅ 执行指令: {cmd_key}",
+                    "instruction": cmd_action,
+                    "session_id": session_id,
+                    "strategy": "simple_command"
+                }
+
+        # 2. 检查是否需要递归分析
+        if any(keyword in message_lower for keyword in self.recursive_keywords) or len(message) > 200:
+            return {
+                "success": True,
+                "response": "🔄 检测到复杂查询，启动递归分析",
+                "instruction": "recursive_analysis",
+                "session_id": session_id,
+                "strategy": "recursive"
+            }
+
+        # 3. 检查是否需要工具调用
+        if any(keyword in message_lower for keyword in self.tool_keywords):
+            return {
+                "success": True,
+                "response": "🔧 检测到需要工具调用的查询",
+                "instruction": "use_tools",
+                "session_id": session_id,
+                "strategy": "tool_call"
+            }
+
+        # 4. 默认使用标准临床推理
+        return {
+            "success": True,
+            "response": "🧠 使用标准临床推理",
+            "instruction": "standard_reasoning",
+            "session_id": session_id,
+            "strategy": "standard"
+        }
+
+    async def execute_strategy(self, strategy_data: Dict[str, Any]) -> Dict[str, Any]:
+        """执行分析后的策略"""
+        strategy = strategy_data.get("strategy")
+        user_query = strategy_data.get("user_query")
+        session_id = strategy_data.get("session_id", "default")
+
+        # 创建推理链来统一管理步骤
+        reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
+        reasoning_chain.add_step("策略分析", f"确定处理策略: {strategy}")
+
+        if strategy == "simple_command":
+            reasoning_chain.add_step("执行指令", f"执行简单指令: {strategy_data.get('instruction')}")
+            return {
+                "success": True,
+                "response": f"执行指令: {strategy_data.get('instruction')}",
+                "session_id": session_id,
+                "mode": "command",
+                "reasoning_chain": reasoning_chain.get_current_chain()
+            }
+
+        elif strategy == "tool_call":
+            reasoning_chain.add_step("工具调用", "启动工具调用流程")
+            return await self.call_tool_with_llm(user_query, session_id, reasoning_chain)
+
+        elif strategy == "recursive_analysis":
+            reasoning_chain.add_step("递归分析", "启动递归分析流程")
+            return await self.handle_recursive_analysis(user_query, session_id, reasoning_chain)
+
+        elif strategy == "standard":
+            reasoning_chain.add_step("标准推理", "启动标准临床推理流程")
+            return await self.handle_standard_reasoning(user_query, session_id, reasoning_chain)
+
+        else:
+            reasoning_chain.add_step("错误处理", f"未知策略: {strategy}")
+            return {
+                "success": False,
+                "error": f"未知策略: {strategy}",
+                "reasoning_chain": reasoning_chain.get_current_chain()
+            }
+
+    async def call_tool_with_llm(self, user_query: str, session_id: str = "default",
+                                 reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
+        try:
+            # 步骤 A: 从 EMR API 获取可用工具
+            logger.info("🔍 正在从 EMR API 获取可用工具...")
+            reasoning_chain.add_step("工具发现", "从EMR API获取可用工具列表")
+
+            emr_tools = await self.emr_client.get_available_tools()
+            if not emr_tools:
+                logger.warning("❌ EMR API 没有提供任何工具。")
+                reasoning_chain.add_step("工具发现失败", "EMR API没有提供任何工具")
+                return {"success": False, "error": "EMR API 没有提供任何工具"}
+
+            logger.info(f"✅ 发现 {len(emr_tools)} 个工具: {[t['name'] for t in emr_tools]}")
+            reasoning_chain.add_step("工具发现成功", f"发现 {len(emr_tools)} 个可用工具")
+
+            # 将 EMR API 工具转换为 DeepSeek 函数调用格式
+            http_tools = []
+            for tool in emr_tools:
+                http_tool = {
+                    "type": "function",
+                    "function": {
+                        "name": tool["name"],
+                        "description": tool["description"],
+                        "parameters": tool["parameters"]
+                    }
+                }
+                http_tools.append(http_tool)
+
+            # 步骤 B: 让 DeepSeek 决定调用哪些工具
+            logger.info(f"🤖 正在向 DeepSeek 发送查询: \"{user_query}\"")
+            reasoning_chain.add_step("LLM分析", "使用DeepSeek分析用户查询并决定工具调用")
+
+            try:
+                response = await self.deepseek_client.chat.completions.create(
+                    model=config.AGENT_MODEL,
+                    messages=[{"role": "user", "content": user_query}],
+                    tools=http_tools,
+                    tool_choice="auto",
+                )
+            except Exception as e:
+                logger.error(f"❌ 调用 DeepSeek API 失败: {e}")
+                reasoning_chain.add_step("LLM调用失败", f"DeepSeek API调用失败: {e}")
+                return {"success": False, "error": f"DeepSeek API 调用失败: {e}"}
+
+            # 使用ReasoningChain维护步骤，代替response_message
+            response_message = response.choices[0].message
+            tool_calls = response_message.tool_calls
+            reasoning_chain.add_step("LLM分析完成", f"DeepSeek决定调用 {len(tool_calls) if tool_calls else 0} 个工具")
+
+            # 步骤 C: 执行工具调用
+            if tool_calls:
+                logger.info(f"🛠️  DeepSeek 决定调用 {len(tool_calls)} 个工具...")
+
+                messages_for_final_response = [
+                    {"role": "user", "content": user_query},
+                    response_message,
+                ]
+
+                for tool_call in tool_calls:
+                    tool_name = tool_call.function.name
+
+                    # 安全解析 JSON 参数
+                    try:
+                        tool_args = json.loads(tool_call.function.arguments)
+                    except json.JSONDecodeError:
+                        logger.error(f"❌ 解析工具参数失败: {tool_call.function.arguments}")
+                        continue
+
+                    logger.info(f"  -> 调用工具: {tool_name} (参数: {tool_args})")
+
+                    try:
+                        # 调用对应的 EMR API 方法
+                        result = await self.emr_client.call_tool(tool_name, tool_args)
+                        tool_result_content = json.dumps(result, ensure_ascii=False, indent=2)
+                    except Exception as e:
+                        tool_result_content = f"工具执行出错: {e}"
+
+                    logger.info(f"  <- 工具返回: {tool_result_content}")
+                    messages_for_final_response.append(
+                        {
+                            "tool_call_id": tool_call.id,
+                            "role": "tool",
+                            "name": tool_name,
+                            "content": tool_result_content,
+                        }
+                    )
+
+                # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
+                logger.info("🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
+                try:
+                    final_response = await self.deepseek_client.chat.completions.create(
+                        model=config.AGENT_MODEL,
+                        messages=messages_for_final_response,
+                    )
+                    final_answer = final_response.choices[0].message.content
+
+                    return {
+                        "success": True,
+                        "response": final_answer,
+                        "tools_used": [tc.function.name for tc in tool_calls],
+                        "raw_tool_results": [msg["content"] for msg in messages_for_final_response if
+                                             msg.get("role") == "tool"],
+                        "session_id": session_id,
+                        "mode": "emr_api"
+                    }
+
+                except Exception as e:
+                    logger.error(f"❌ 生成最终答案时调用 DeepSeek API 失败: {e}")
+                    return {"success": False, "error": f"生成最终答案失败: {e}"}
+
+            else:
+                # 没有工具调用，直接返回 DeepSeek 的回答
+                logger.info("📝 DeepSeek 直接回答，无需工具调用")
+                return {
+                    "success": True,
+                    "response": response_message.content,
+                    "tools_used": [],
+                    "direct_response": True,
+                    "session_id": session_id,
+                    "mode": "direct"
+                }
+
+        except Exception as e:
+            logger.error(f"❌ 工具调用智能体执行失败: {e}")
+            return {"success": False, "error": f"工具调用智能体执行失败: {e}"}
+
+    async def handle_recursive_analysis(self, message: str, session_id: str,
+                                        reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
+        """处理递归分析任务"""
+        logger.info(f"🔄 启动递归分析: {message[:50]}...")
+
+        if reasoning_chain is None:
+            reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
+
+        try:
+            reasoning_chain.add_step("启动递归分析", f"分析复杂查询: {message}")
+            # 第一步：任务拆解
+            decomposition_prompt = f"""
+            请将以下临床查询拆解为具体的执行步骤：
+
+            查询：{message}
+
+            请返回一个JSON数组，每个元素包含：
+            - task_id: 任务标识
+            - description: 任务描述
+            - tool_required: 是否需要调用工具
+            - tool_name: 如果需要工具，指定工具名称
+            - tool_parameters: 工具参数
+
+            只返回JSON格式，不要其他内容。
+            """
+
+            decomposition_response = await self.deepseek_client.chat.completions.create(
+                model=config.AGENT_MODEL,
+                messages=[{"role": "user", "content": decomposition_prompt}],
+                temperature=0.1
+            )
+
+            # 解析任务拆解结果
+            try:
+                tasks = json.loads(decomposition_response.choices[0].message.content)
+            except json.JSONDecodeError:
+                tasks = [
+                    {
+                        "task_id": "task_1",
+                        "description": "数据收集和分析",
+                        "tool_required": False
+                    },
+                    {
+                        "task_id": "task_2",
+                        "description": "临床推理和诊断",
+                        "tool_required": False
+                    }
+                ]
+
+            # 创建任务清单
+            todo_list = []
+            for task in tasks:
+                todo_item = {
+                    "task_id": task.get("task_id"),
+                    "description": task.get("description"),
+                    "tool_required": task.get("tool_required", False),
+                    "tool_name": task.get("tool_name"),
+                    "tool_parameters": task.get("tool_parameters", {}),
+                    "status": "pending"
+                }
+                todo_list.append(todo_item)
+
+            logger.info(f"📋 任务拆解完成，共 {len(todo_list)} 个任务")
+
+            # 第二步：执行任务
+            execution_results = []
+            for task in todo_list:
+                logger.info(f"🔄 执行任务: {task['description']}")
+                task_result = {
+                    "task_id": task.get("task_id"),
+                    "description": task.get("description"),
+                    "tool_used": task.get("tool_required", False),
+                    "result": {}
+                }
+
+                if task.get("tool_required"):
+                    # 调用工具
+                    tool_name = task.get("tool_name")
+                    tool_params = task.get("tool_parameters", {})
+
+                    try:
+                        tool_result = await self.emr_client.call_tool(tool_name, tool_params)
+                        task_result["result"] = {
+                            "success": True,
+                            "tool": tool_name,
+                            "result": tool_result
+                        }
+                        task["status"] = "completed"
+                    except Exception as e:
+                        task_result["result"] = {
+                            "success": False,
+                            "error": f"工具调用失败: {e}"
+                        }
+                        task["status"] = "failed"
+                else:
+                    # 使用LLM进行推理
+                    reasoning_prompt = f"""
+                    执行临床推理任务：
+
+                    任务描述：{task.get('description')}
+                    原始查询：{message}
+
+                    请提供专业的临床推理结果。
+                    """
+
+                    try:
+                        reasoning_response = await self.deepseek_client.chat.completions.create(
+                            model=config.AGENT_MODEL,
+                            messages=[{"role": "user", "content": reasoning_prompt}]
+                        )
+
+                        task_result["result"] = {
+                            "success": True,
+                            "response": reasoning_response.choices[0].message.content
+                        }
+                        task["status"] = "completed"
+                    except Exception as e:
+                        task_result["result"] = {
+                            "success": False,
+                            "error": f"推理失败: {e}"
+                        }
+                        task["status"] = "failed"
+
+                execution_results.append(task_result)
+
+            # 第三步：结果整合
+            integration_prompt = f"""
+            基于以下任务执行结果，进行综合临床分析：
+
+            原始查询：{message}
+
+            任务执行结果：
+            {json.dumps(execution_results, ensure_ascii=False, indent=2)}
+
+            请提供：
+            1. 综合诊断评估
+            2. 基于证据的治疗建议
+            3. 风险评估和随访计划
+            4. 患者教育要点
+
+            使用SOAP-EB框架组织你的回答。
+            """
+
+            integration_response = await self.deepseek_client.chat.completions.create(
+                model=config.AGENT_MODEL,
+                messages=[
+                    {"role": "system", "content": "你是一个临床推理专家，能够整合多个任务结果进行综合诊断。"},
+                    {"role": "user", "content": integration_prompt}
+                ]
+            )
+
+            final_response = integration_response.choices[0].message.content
+
+            return {
+                "success": True,
+                "response": final_response,
+                "session_id": session_id,
+                "recursive_analysis": True,
+                "execution_results": execution_results,
+                "mode": "recursive"
+            }
+
+        except Exception as e:
+            logger.error(f"❌ 递归分析执行失败: {e}")
+            return {
+                "success": False,
+                "error": f"递归分析执行失败: {e}",
+                "session_id": session_id
+            }
+
+    async def handle_standard_reasoning(self, message: str, session_id: str,
+                                        reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
+        """处理标准临床推理"""
+        logger.info(f"🧠 使用标准临床推理: {message[:50]}...")
+
+        if reasoning_chain is None:
+            reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
+
+        try:
+            reasoning_chain.add_step("启动标准推理", f"分析用户查询: {message}")
+
+            # 第一步：问题分析
+            reasoning_chain.add_step("问题分析", f"分析用户查询: {message}")
+
+            # 第二步：临床思维链推理
+            thinking_prompt = f"""
+            <think>
+            请对以下临床问题进行思维链推理：
+
+            问题：{message}
+
+            请按照以下步骤进行推理：
+            1. 识别关键症状和体征
+            2. 分析可能的病理生理机制
+            3. 考虑鉴别诊断
+            4. 评估风险因素
+            5. 制定初步诊断和治疗计划
+
+            请详细描述你的推理过程。
+            </think>
+            """
+
+            # 使用 DeepSeek 进行思维链推理
+            thinking_response = await self.deepseek_client.chat.completions.create(
+                model=config.AGENT_MODEL,
+                messages=[
+                    {"role": "system", "content": "你是一个专业的临床医生，能够进行准确的临床推理和诊断。"},
+                    {"role": "user", "content": thinking_prompt}
+                ]
+            )
+
+            thinking_content = thinking_response.choices[0].message.content
+            reasoning_chain.add_step("思维链推理", thinking_content)
+
+            # 第三步：生成最终答案
+            final_prompt = f"""
+            基于以下思维链推理，请给出直接的问题答案和依据：
+
+            原始问题：{message}
+
+            思维链推理：
+            {thinking_content}
+
+            请提供：
+            1. 直接的问题答案
+            2. 推理依据
+            3. 临床建议
+            """
+
+            final_response = await self.deepseek_client.chat.completions.create(
+                model=config.AGENT_MODEL,
+                messages=[
+                    {"role": "system", "content": "你是一个专业的临床医生，能够提供准确的诊断和建议。"},
+                    {"role": "user", "content": final_prompt}
+                ]
+            )
+
+            final_answer = final_response.choices[0].message.content
+            reasoning_chain.add_step("最终答案", final_answer)
+
+            return {
+                "success": True,
+                "response": final_answer,
+                "session_id": session_id,
+                "reasoning_chain": reasoning_chain.get_current_chain(),
+                "mode": "standard_reasoning"
+            }
+
+        except Exception as e:
+            logger.error(f"❌ 标准临床推理失败: {e}")
+            return {
+                "success": False,
+                "error": f"标准临床推理失败: {e}",
+                "session_id": session_id
+            }

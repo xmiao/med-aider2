@@ -6,9 +6,8 @@
 
 import json
 import logging
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from typing import Any, AsyncGenerator
 
-import aiohttp
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from openai import AsyncOpenAI
@@ -23,8 +22,6 @@ from src.utils.optimizations import (
 logger = logging.getLogger(__name__)
 
 
-
-
 class ReasoningChain:
     """推理链管理"""
 
@@ -33,7 +30,7 @@ class ReasoningChain:
         self.current_step = 0
         self.deepseek_client = deepseek_client
         self.emr_client = emr_client
-        
+
         # 简单指令映射
         self.simple_commands = {
             "清除记忆": "clear_memory",
@@ -159,10 +156,6 @@ class ReasoningChain:
 
     async def call_tool_with_llm(self, user_query: str, session_id: str = "default",
                                  reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
-        """使用LLM调用工具处理用户查询，使用ReasoningChain维护步骤"""
-        if reasoning_chain is None:
-            reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
-
         try:
             # 步骤 A: 从 EMR API 获取可用工具
             logger.info("🔍 正在从 EMR API 获取可用工具...")
@@ -288,7 +281,8 @@ class ReasoningChain:
             logger.error(f"❌ 工具调用智能体执行失败: {e}")
             return {"success": False, "error": f"工具调用智能体执行失败: {e}"}
 
-    async def handle_recursive_analysis(self, message: str, session_id: str, reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
+    async def handle_recursive_analysis(self, message: str, session_id: str,
+                                        reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
         """处理递归分析任务"""
         logger.info(f"🔄 启动递归分析: {message[:50]}...")
 
@@ -457,7 +451,8 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
-    async def handle_standard_reasoning(self, message: str, session_id: str, reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
+    async def handle_standard_reasoning(self, message: str, session_id: str,
+                                        reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
         """处理标准临床推理"""
         logger.info(f"🧠 使用标准临床推理: {message[:50]}...")
 
@@ -542,44 +537,6 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
-
-class ToolManager:
-    """工具管理器"""
-
-    def __init__(self, llm, deepseek_client):
-        self.llm = llm
-        self.deepseek_client = deepseek_client
-        self.emr_client = EMRHTTPClient()
-
-        # 简单指令映射
-        self.simple_commands = {
-            "清除记忆": "clear_memory",
-            "重置会话": "clear_memory",
-            "查看患者信息": "get_patient_info",
-            "查看推理链": "get_reasoning_chain"
-        }
-
-        # 工具调用关键词
-        self.tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录"]
-
-        # 递归分析关键词
-        self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
-
-    async def get_available_tools(self) -> List[Dict[str, Any]]:
-        """获取可用的工具列表"""
-        try:
-            tools = await self.emr_client.get_available_tools()
-            logger.info(f"✅ 获取到 {len(tools)} 个可用工具")
-            return tools
-        except Exception as e:
-            logger.error(f"❌ 获取工具列表失败: {e}")
-            return []
-
-    async def close(self):
-        """关闭连接"""
-        await self.emr_client.close()
-
-
 class ClinicalAgent:
     """
     统一的临床智能体
@@ -596,7 +553,7 @@ class ClinicalAgent:
 
         # 初始化语言模型
         self.llm = self._initialize_llm()
-        
+
         # 初始化全局 DeepSeek 客户端
         self.deepseek_client = self._initialize_deepseek_client()
 
@@ -692,11 +649,11 @@ class ClinicalAgent:
 
             # 使用全局的 deepseek_client 发送流式请求
             async with self.deepseek_client.chat.completions.create(
-                model=config.AGENT_MODEL,
-                messages=request_body["messages"],
-                temperature=config.AGENT_TEMPERATURE,
-                max_tokens=config.MAX_TOKENS,
-                stream=True
+                    model=config.AGENT_MODEL,
+                    messages=request_body["messages"],
+                    temperature=config.AGENT_TEMPERATURE,
+                    max_tokens=config.MAX_TOKENS,
+                    stream=True
             ) as stream:
                 async for chunk in stream:
                     if chunk.choices[0].delta.content is not None:

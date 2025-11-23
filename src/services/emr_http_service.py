@@ -6,11 +6,15 @@ EMR HTTP服务实现
 import json
 import logging
 import os
+import sys
 from typing import Dict, Any, List
 from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+# 添加项目根目录到Python路径
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from src.services.emr.emr_service import get_emr_service
 
@@ -103,7 +107,7 @@ class EMRHTTPService:
     def _create_app(self) -> FastAPI:
         """创建FastAPI应用"""
         app = FastAPI(
-            title="Med-Aider2 EMR系统API",
+            title="EMR系统API",
             description="电子病历系统RESTful API服务",
             version="1.0.0",
             docs_url="/docs",
@@ -131,9 +135,9 @@ class EMRHTTPService:
         async def root():
             """API根端点"""
             return {
-                "message": "欢迎使用 Med-Aider2 EMR系统API",
+                "message": "欢迎使用EMR系统API",
                 "version": "1.0.0",
-                "description": "电子病历系统RESTful API服务",
+                "description": "EMR RESTful API服务",
                 "docs": "/docs",
                 "health_check": "/health"
             }
@@ -142,7 +146,7 @@ class EMRHTTPService:
         async def health_check():
             """系统健康检查端点"""
             import random
-            # 返回随机患者数量，健康检查不需要真实数据
+            # 返回随机患者数量，此处不需要真实数据
             patient_count = random.randint(1, 10)
             
             return HealthResponse(

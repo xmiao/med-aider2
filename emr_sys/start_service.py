@@ -1,6 +1,6 @@
 """
-EMR统一服务
-整合EMR HTTP服务和MCP HTTP网关的单一服务
+Med-Aider2 统一服务 - 合并版本
+整合EMR HTTP服务、MCP工具和EMR业务逻辑的单一服务
 """
 
 import argparse
@@ -10,7 +10,7 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional, Callable
 
 # 添加项目根目录到Python路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -20,56 +20,571 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
 
-# 尝试导入MCP相关依赖
-try:
-    from mcp.client.stdio import stdio_client
-    from mcp.client.session import ClientSession
+logger = logging.getLogger(__name__)
 
-    MCP_AVAILABLE = True
-except ImportError as e:
-    print(f"⚠️  MCP依赖未安装: {e}")
-    print("💡 请安装依赖: pip install fastapi uvicorn mcp")
-    MCP_AVAILABLE = False
+# ==================== 工具注册表系统 ====================
 
+# 工具注册表：集中管理所有工具的定义和实现
+TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {}
 
-    # 创建占位符类
-    class stdio_client:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        async def __aenter__(self):
-            return (None, None)
-
-        async def __aexit__(self, *args):
-            pass
+def register_tool(name: str, description: str, input_schema: dict):
+    """装饰器工厂：自动注册工具到注册表"""
+    def decorator(func: Callable):
+        # 将工具信息存储到注册表
+        TOOL_REGISTRY[name] = {
+            "name": name,
+            "description": description,
+            "input_schema": input_schema,
+            "handler": func
+        }
+        return func
+    return decorator
 
 
-    class ClientSession:
-        def __init__(self, *args, **kwargs):
-            pass
+# ==================== EMR 业务逻辑类 ====================
 
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            pass
-
-        async def initialize(self):
-            pass
-
-        async def list_tools(self):
-            return type('obj', (object,), {'tools': []})()
-
-        async def call_tool(self, *args, **kwargs):
-            raise Exception("MCP功能不可用，请安装相关依赖")
-
-from src.services.emr_http_service import create_emr_service
-
-# ==================== 全局变量 ====================
-
-# MCP相关全局变量
-mcp_session = None
-available_tools = []
+class EMRService:
+    """
+    EMR业务逻辑类
+    
+    提供患者病历查询、EMR页面上下文获取、症状搜索等核心功能。
+    使用工具注册表模式进行优化管理，提高代码可维护性和扩展性。
+    """
+    
+    def __init__(self, data_dir: str = "emr_sys/data/patient_records"):
+        """
+        初始化EMR服务
+        
+        Args:
+            data_dir: 患者记录数据目录路径
+        """
+        self.data_dir = data_dir
+        self.patient_records = {}
+        self._load_patient_records()
+    
+    def _load_patient_records(self) -> None:
+        """加载患者病历数据"""
+        try:
+            if not os.path.exists(self.data_dir):
+                logger.warning(f"数据目录不存在: {self.data_dir}")
+                return
+            
+            for filename in os.listdir(self.data_dir):
+                if filename.endswith('.json'):
+                    file_path = os.path.join(self.data_dir, filename)
+                    try:
+                        with open(file_path, 'r', encoding='utf-8') as f:
+                            patient_data = json.load(f)
+                            patient_id = patient_data.get('patient_id')
+                            if patient_id:
+                                self.patient_records[patient_id] = patient_data
+                                logger.info(f"加载患者记录: {patient_id}")
+                    except Exception as e:
+                        logger.error(f"加载患者记录失败 {filename}: {str(e)}")
+            
+            logger.info(f"成功加载 {len(self.patient_records)} 个患者记录")
+        except Exception as e:
+            logger.error(f"加载患者记录目录失败: {str(e)}")
+    
+    @register_tool(
+        name="get_available_patients",
+        description="获取可用的患者列表",
+        input_schema={
+            "type": "object",
+            "properties": {}
+        }
+    )
+    async def get_available_patients(self, arguments: dict) -> str:
+        """获取可用的患者列表"""
+        patients = list(self.patient_records.keys())
+        result = {
+            "success": True, 
+            "available_patients": patients,
+            "total_patients": len(patients),
+            "timestamp": datetime.now().isoformat()
+        }
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    
+    @register_tool(
+        name="get_patient_record",
+        description="获取患者完整病历信息",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者ID (例如: P001, P002)"
+                }
+            },
+            "required": ["patient_id"]
+        }
+    )
+    async def get_patient_record(self, arguments: dict) -> str:
+        """
+        获取患者完整病历
+        
+        Args:
+            arguments: 包含patient_id参数的字典
+            
+        Returns:
+            患者病历数据的JSON字符串
+        """
+        patient_id = arguments.get("patient_id")
+        if not patient_id:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_id"
+            }, ensure_ascii=False)
+        
+        if patient_id in self.patient_records:
+            result = {
+                "success": True,
+                "patient_id": patient_id,
+                "record": self.patient_records[patient_id],
+                "timestamp": datetime.now().isoformat(),
+                "source": "本地EMR数据库"
+            }
+        else:
+            result = {
+                "success": False,
+                "error": f"未找到患者记录: {patient_id}",
+                "available_patients": list(self.patient_records.keys())
+            }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    
+    @register_tool(
+        name="get_emr_page_context",
+        description="获取EMR页面上下文信息",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者ID"
+                },
+                "page_type": {
+                    "type": "string",
+                    "description": "页面类型: current, overview, labs, medications",
+                    "default": "current"
+                }
+            },
+            "required": ["patient_id"]
+        }
+    )
+    async def get_emr_page_context(self, arguments: dict) -> str:
+        """
+        获取EMR页面上下文信息
+        
+        Args:
+            arguments: 包含patient_id和page_type参数的字典
+            
+        Returns:
+            EMR页面上下文信息的JSON字符串
+        """
+        patient_id = arguments.get("patient_id")
+        if not patient_id:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_id"
+            }, ensure_ascii=False)
+        
+        page_type = arguments.get("page_type", "current")
+        
+        if patient_id not in self.patient_records:
+            result = {
+                "success": False,
+                "error": f"未找到患者记录: {patient_id}",
+                "available_patients": list(self.patient_records.keys())
+            }
+            return json.dumps(result, ensure_ascii=False, indent=2)
+        
+        patient_record = self.patient_records[patient_id]
+        emr_context = patient_record.get('emr_context', {})
+        
+        # 根据页面类型返回不同的上下文信息
+        if page_type == "overview":
+            context_info = {
+                "current_page": "患者概览",
+                "patient_summary": {
+                    "name": patient_record.get('name'),
+                    "age": patient_record.get('age'),
+                    "gender": patient_record.get('gender'),
+                    "chief_complaint": patient_record.get('current_visit', {}).get('chief_complaint'),
+                    "primary_diagnosis": patient_record.get('assessment', {}).get('primary_diagnosis')
+                },
+                "active_alerts": self._get_active_alerts(patient_record),
+                "recent_activities": emr_context.get('recent_activities', [])
+            }
+        elif page_type == "labs":
+            context_info = {
+                "current_page": "实验室结果",
+                "lab_results": patient_record.get('current_visit', {}).get('lab_results', {}),
+                "pending_tests": self._get_pending_tests(patient_record),
+                "trend_analysis": self._analyze_lab_trends(patient_record)
+            }
+        elif page_type == "medications":
+            context_info = {
+                "current_page": "药物管理",
+                "current_medications": patient_record.get('medical_history', {}).get('medications', []),
+                "new_prescriptions": patient_record.get('treatment_plan', {}).get('medications', []),
+                "allergies": patient_record.get('medical_history', {}).get('allergies', [])
+            }
+        else:  # current page
+            context_info = emr_context
+        
+        result = {
+            "success": True,
+            "patient_id": patient_id,
+            "page_type": page_type,
+            "context": context_info,
+            "timestamp": datetime.now().isoformat(),
+            "source": "模拟EMR系统"
+        }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    
+    @register_tool(
+        name="search_patients_by_symptoms",
+        description="根据症状搜索匹配的患者",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "symptoms": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "症状列表"
+                }
+            },
+            "required": ["symptoms"]
+        }
+    )
+    async def search_patients_by_symptoms(self, arguments: dict) -> str:
+        """
+        根据症状搜索患者
+        
+        Args:
+            arguments: 包含symptoms参数的字典
+            
+        Returns:
+            匹配的患者列表的JSON字符串
+        """
+        symptoms = arguments.get("symptoms", [])
+        if not symptoms:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: symptoms"
+            }, ensure_ascii=False)
+        
+        matched_patients = []
+        
+        for patient_id, record in self.patient_records.items():
+            patient_symptoms = record.get('current_visit', {}).get('symptoms', [])
+            
+            # 简单的症状匹配逻辑
+            matched_symptoms = []
+            for symptom in symptoms:
+                for patient_symptom in patient_symptoms:
+                    if symptom.lower() in patient_symptom.lower():
+                        matched_symptoms.append(patient_symptom)
+            
+            if matched_symptoms:
+                matched_patients.append({
+                    "patient_id": patient_id,
+                    "name": record.get('name'),
+                    "age": record.get('age'),
+                    "gender": record.get('gender'),
+                    "chief_complaint": record.get('current_visit', {}).get('chief_complaint'),
+                    "matched_symptoms": matched_symptoms,
+                    "primary_diagnosis": record.get('assessment', {}).get('primary_diagnosis')
+                })
+        
+        result = {
+            "success": True,
+            "search_symptoms": symptoms,
+            "matched_patients": matched_patients,
+            "total_matches": len(matched_patients),
+            "timestamp": datetime.now().isoformat()
+        }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    
+    @register_tool(
+        name="get_medical_history",
+        description="获取患者详细病史信息",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者ID"
+                }
+            },
+            "required": ["patient_id"]
+        }
+    )
+    async def get_medical_history(self, arguments: dict) -> str:
+        """
+        获取患者详细病史
+        
+        Args:
+            arguments: 包含patient_id参数的字典
+            
+        Returns:
+            患者病史信息的JSON字符串
+        """
+        patient_id = arguments.get("patient_id")
+        if not patient_id:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_id"
+            }, ensure_ascii=False)
+        
+        if patient_id not in self.patient_records:
+            result = {
+                "success": False,
+                "error": f"未找到患者记录: {patient_id}",
+                "available_patients": list(self.patient_records.keys())
+            }
+            return json.dumps(result, ensure_ascii=False, indent=2)
+        
+        patient_record = self.patient_records[patient_id]
+        medical_history = patient_record.get('medical_history', {})
+        
+        result = {
+            "success": True,
+            "patient_id": patient_id,
+            "medical_history": medical_history,
+            "summary": self._summarize_medical_history(medical_history),
+            "timestamp": datetime.now().isoformat()
+        }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    
+    @register_tool(
+        name="get_treatment_plan",
+        description="获取患者治疗计划",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者ID"
+                }
+            },
+            "required": ["patient_id"]
+        }
+    )
+    async def get_treatment_plan(self, arguments: dict) -> str:
+        """
+        获取患者治疗计划
+        
+        Args:
+            arguments: 包含patient_id参数的字典
+            
+        Returns:
+            治疗计划信息的JSON字符串
+        """
+        patient_id = arguments.get("patient_id")
+        if not patient_id:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_id"
+            }, ensure_ascii=False)
+        
+        if patient_id not in self.patient_records:
+            result = {
+                "success": False,
+                "error": f"未找到患者记录: {patient_id}",
+                "available_patients": list(self.patient_records.keys())
+            }
+            return json.dumps(result, ensure_ascii=False, indent=2)
+        
+        patient_record = self.patient_records[patient_id]
+        treatment_plan = patient_record.get('treatment_plan', {})
+        assessment = patient_record.get('assessment', {})
+        
+        result = {
+            "success": True,
+            "patient_id": patient_id,
+            "treatment_plan": treatment_plan,
+            "assessment": assessment,
+            "compliance_risk": self._assess_compliance_risk(treatment_plan),
+            "timestamp": datetime.now().isoformat()
+        }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    
+    @register_tool(
+        name="open_patient_record",
+        description="根据患者姓名打开患者病历",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_name": {
+                    "type": "string",
+                    "description": "患者姓名 (例如: 黎明, 曾丽)"
+                }
+            },
+            "required": ["patient_name"]
+        }
+    )
+    async def open_patient_record(self, arguments: dict) -> str:
+        """
+        根据患者姓名打开患者病历
+        
+        Args:
+            arguments: 包含patient_name参数的字典
+            
+        Returns:
+            患者病历数据的JSON字符串
+        """
+        patient_name = arguments.get("patient_name")
+        if not patient_name:
+            return json.dumps({
+                "success": False,
+                "error": "缺少必要参数: patient_name"
+            }, ensure_ascii=False)
+        
+        # 在患者记录中查找匹配的患者
+        matched_patients = []
+        for patient_id, record in self.patient_records.items():
+            if patient_name in record.get('name', ''):
+                matched_patients.append({
+                    "patient_id": patient_id,
+                    "name": record.get('name'),
+                    "age": record.get('age'),
+                    "gender": record.get('gender'),
+                    "chief_complaint": record.get('current_visit', {}).get('chief_complaint'),
+                    "primary_diagnosis": record.get('assessment', {}).get('primary_diagnosis')
+                })
+        
+        if matched_patients:
+            # 返回第一个匹配的患者记录
+            patient_id = matched_patients[0]["patient_id"]
+            patient_record = await self.get_patient_record({"patient_id": patient_id})
+            
+            result = {
+                "success": True,
+                "patient_name": patient_name,
+                "matched_patients": matched_patients,
+                "patient_record": json.loads(patient_record),
+                "timestamp": datetime.now().isoformat(),
+                "message": f"成功打开患者 {patient_name} 的病历"
+            }
+        else:
+            result = {
+                "success": False,
+                "error": f"未找到患者: {patient_name}",
+                "available_patients": [
+                    {
+                        "patient_id": pid,
+                        "name": record.get('name'),
+                        "age": record.get('age'),
+                        "gender": record.get('gender')
+                    }
+                    for pid, record in self.patient_records.items()
+                ]
+            }
+        
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    
+    def _get_active_alerts(self, patient_record: Dict) -> List[str]:
+        """获取活跃警报"""
+        alerts = []
+        
+        # 检查生命体征异常
+        vital_signs = patient_record.get('current_visit', {}).get('vital_signs', {})
+        if vital_signs.get('blood_pressure'):
+            bp = vital_signs['blood_pressure']
+            if '160' in bp or '95' in bp:  # 简单的高血压判断
+                alerts.append("高血压警报")
+        
+        if vital_signs.get('heart_rate'):
+            hr = vital_signs['heart_rate']
+            if int(hr.split()[0]) > 100:  # 心动过速
+                alerts.append("心动过速警报")
+        
+        # 检查实验室结果异常
+        lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
+        if lab_results.get('cbc', {}).get('wbc'):
+            wbc = lab_results['cbc']['wbc']
+            if float(wbc.split()[0]) > 11.0:  # 白细胞升高
+                alerts.append("白细胞升高警报")
+        
+        return alerts
+    
+    def _get_pending_tests(self, patient_record: Dict) -> List[str]:
+        """获取待完成的检查"""
+        pending_tests = []
+        lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
+        
+        # 检查是否有待报告的检查
+        for test_name, test_result in lab_results.items():
+            if test_result == "待报告" or "pending" in str(test_result).lower():
+                pending_tests.append(test_name)
+        
+        return pending_tests
+    
+    def _analyze_lab_trends(self, patient_record: Dict) -> Dict[str, Any]:
+        """分析实验室趋势"""
+        lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
+        trends = {}
+        
+        # 简单的趋势分析逻辑
+        if lab_results.get('cbc', {}).get('wbc'):
+            wbc_value = float(lab_results['cbc']['wbc'].split()[0])
+            if wbc_value > 11.0:
+                trends['wbc'] = "升高(可能感染)"
+            elif wbc_value < 4.0:
+                trends['wbc'] = "降低(需关注)"
+            else:
+                trends['wbc'] = "正常"
+        
+        if lab_results.get('crp'):
+            crp_value = float(lab_results['crp'].split()[0])
+            if crp_value > 10.0:
+                trends['crp'] = "升高(炎症反应)"
+            else:
+                trends['crp'] = "正常"
+        
+        return trends
+    
+    def _summarize_medical_history(self, medical_history: Dict) -> str:
+        """总结病史信息"""
+        summary_parts = []
+        
+        chronic_conditions = medical_history.get('chronic_conditions', [])
+        if chronic_conditions:
+            summary_parts.append(f"慢性疾病: {', '.join(chronic_conditions)}")
+        
+        allergies = medical_history.get('allergies', [])
+        if allergies:
+            summary_parts.append(f"过敏史: {', '.join(allergies)}")
+        
+        surgeries = medical_history.get('surgeries', [])
+        if surgeries:
+            summary_parts.append(f"手术史: {', '.join(surgeries)}")
+        
+        medications = medical_history.get('medications', [])
+        if medications:
+            summary_parts.append(f"长期用药: {', '.join(medications[:3])}")  # 只显示前3个
+        
+        return "; ".join(summary_parts) if summary_parts else "无显著病史"
+    
+    def _assess_compliance_risk(self, treatment_plan: Dict) -> str:
+        """评估治疗依从性风险"""
+        medications = treatment_plan.get('medications', [])
+        procedures = treatment_plan.get('procedures', [])
+        
+        complexity_score = len(medications) + len(procedures)
+        
+        if complexity_score >= 5:
+            return "高风险(复杂治疗方案)"
+        elif complexity_score >= 3:
+            return "中等风险"
+        else:
+            return "低风险"
 
 
 # ==================== 请求/响应模型定义 ====================
@@ -107,65 +622,6 @@ class ServiceInfoResponse(BaseModel):
     timestamp: str
 
 
-# ==================== MCP功能实现 ====================
-
-async def init_mcp_connection():
-    """初始化与MCP服务器的连接"""
-    global mcp_session, available_tools
-
-    if not MCP_AVAILABLE:
-        print("❌ MCP功能不可用，请安装相关依赖")
-        return
-
-    try:
-        # 使用正确的MCP服务器参数格式
-        from mcp.client.stdio import StdioServerParameters
-        server_params = StdioServerParameters(
-            command="python",
-            args=["emr_sys/core/emr_server.py"]
-        )
-
-        # 创建连接但不立即关闭
-        stdio_context = stdio_client(server_params)
-        read, write = await stdio_context.__aenter__()
-
-        session = ClientSession(read, write)
-        await session.__aenter__()
-        await session.initialize()
-
-        # 获取工具列表
-        tools_response = await session.list_tools()
-        available_tools = [
-            {
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": tool.inputSchema
-            }
-            for tool in tools_response.tools
-        ]
-
-        mcp_session = session
-        print("✅ MCP服务器连接成功")
-        print(f"📋 可用工具: {[tool['name'] for tool in available_tools]}")
-
-    except Exception as e:
-        print(f"❌ 连接MCP服务器失败: {e}")
-        mcp_session = None
-        available_tools = []
-
-
-async def close_mcp_connection():
-    """关闭MCP连接"""
-    global mcp_session
-    if mcp_session:
-        try:
-            await mcp_session.__aexit__(None, None, None)
-            mcp_session = None
-            print("✅ MCP连接已关闭")
-        except Exception as e:
-            print(f"❌ 关闭MCP连接失败: {e}")
-
-
 # ==================== 统一服务实现 ====================
 
 class UnifiedEMRService:
@@ -176,9 +632,8 @@ class UnifiedEMRService:
         self.data_dir = data_dir
         self.host = host
         self.port = port
-        self.emr_service = create_emr_service(data_dir, host, port)
+        self.emr_service = EMRService(data_dir)
         self.app = self._create_app()
-        self.emr_service_process = None
 
     def _create_app(self) -> FastAPI:
         """创建统一的FastAPI应用"""
@@ -186,18 +641,19 @@ class UnifiedEMRService:
         @asynccontextmanager
         async def lifespan(app: FastAPI):
             # 启动逻辑 - 在 yield 之前执行
-            if MCP_AVAILABLE:
-                await init_mcp_connection()
-
+            print("✅ EMR服务初始化完成")
+            print(f"🔧 已注册 {len(TOOL_REGISTRY)} 个工具:")
+            for name in TOOL_REGISTRY.keys():
+                print(f"  - {name}")
+            
             yield  # 此处应用开始运行并处理请求
 
             # 关闭逻辑 - 在 yield 之后执行（可选）
-            # 例如：清理资源、关闭数据库连接等
-            await close_mcp_connection()
+            print("🛑 EMR服务正在关闭...")
 
         app = FastAPI(
             title="Med-Aider2 统一服务",
-            description="整合EMR系统和MCP工具的单一服务",
+            description="整合EMR系统和工具功能的单一服务",
             version="2.0.0",
             docs_url="/docs",
             redoc_url="/redoc",
@@ -237,7 +693,7 @@ class UnifiedEMRService:
                 },
                 features=[
                     "EMR系统管理",
-                    "MCP工具网关",
+                    "工具网关",
                     "患者数据查询",
                     "临床决策支持"
                 ],
@@ -248,22 +704,18 @@ class UnifiedEMRService:
         @app.get("/health", response_model=HealthResponse)
         async def health_check():
             """统一健康检查端点"""
-            # 检查MCP连接状态
-            mcp_connected = mcp_session is not None
-            tool_count = len(available_tools) if available_tools else 0
+            # 检查工具注册状态
+            tool_count = len(TOOL_REGISTRY)
+            patient_count = len(self.emr_service.patient_records)
 
-            # 模拟患者数量
-            import random
-            patient_count = random.randint(1, 10)
-
-            # 如果MCP连接成功，系统就是健康的
-            overall_status = "healthy" if mcp_connected else "degraded"
+            # 系统状态
+            overall_status = "healthy" if tool_count > 0 else "degraded"
 
             return HealthResponse(
                 status=overall_status,
                 version="2.0.0",
                 patient_count=patient_count,
-                mcp_connected=mcp_connected,
+                mcp_connected=True,  # 现在直接集成，总是连接
                 available_tools=tool_count,
                 timestamp=datetime.now().isoformat()
             )
@@ -272,17 +724,17 @@ class UnifiedEMRService:
         async def service_info():
             """获取详细服务信息"""
             emr_info = {
-                "service": "EMR HTTP Service",
+                "service": "EMR Service",
                 "host": self.host,
-                "port": self.port + 1,
-                "data_dir": self.data_dir
+                "port": self.port,
+                "data_dir": self.data_dir,
+                "patient_count": len(self.emr_service.patient_records)
             }
 
-            mcp_info = {
-                "service": "MCP Gateway",
-                "available": MCP_AVAILABLE,
-                "connected": mcp_session is not None,
-                "tools_count": len(available_tools) if available_tools else 0
+            tools_info = {
+                "service": "Tool Gateway",
+                "available": True,
+                "tools_count": len(TOOL_REGISTRY)
             }
 
             return {
@@ -290,152 +742,50 @@ class UnifiedEMRService:
                 "version": "2.0.0",
                 "components": {
                     "emr": emr_info,
-                    "mcp": mcp_info
+                    "tools": tools_info
                 },
                 "status": "running",
                 "timestamp": datetime.now().isoformat()
             }
 
-        # ==================== EMR服务端点 ====================
-
-        @app.get("/emr/patients")
-        async def get_available_patients():
-            """获取可用患者列表"""
-            if not mcp_session:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
-
-            try:
-                result = await mcp_session.call_tool("get_available_patients", {})
-                if result.content:
-                    return json.loads(result.content[0].text)
-                else:
-                    raise HTTPException(status_code=500, detail="工具调用无返回内容")
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"获取患者列表失败: {str(e)}")
-
-        @app.get("/emr/patients/{patient_id}")
-        async def get_patient_record(patient_id: str):
-            """获取患者完整病历"""
-            if not mcp_session:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
-
-            try:
-                result = await mcp_session.call_tool("get_patient_record", {"patient_id": patient_id})
-                if result.content:
-                    return json.loads(result.content[0].text)
-                else:
-                    raise HTTPException(status_code=500, detail="工具调用无返回内容")
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"获取患者记录失败: {str(e)}")
-
-        @app.get("/emr/patients/{patient_id}/context")
-        async def get_emr_context(patient_id: str, page_type: str = "overview"):
-            """获取EMR页面上下文"""
-            if not mcp_session:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
-
-            try:
-                result = await mcp_session.call_tool("get_emr_page_context", {
-                    "patient_id": patient_id,
-                    "page_type": page_type
-                })
-                if result.content:
-                    return json.loads(result.content[0].text)
-                else:
-                    raise HTTPException(status_code=500, detail="工具调用无返回内容")
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"获取EMR上下文失败: {str(e)}")
-
-        @app.post("/emr/patients/search")
-        async def search_patients_by_symptoms(request: Dict[str, Any]):
-            """根据症状搜索患者"""
-            if not mcp_session:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
-
-            try:
-                result = await mcp_session.call_tool("search_patients_by_symptoms", {
-                    "symptoms": request.get("symptoms", [])
-                })
-                if result.content:
-                    return json.loads(result.content[0].text)
-                else:
-                    raise HTTPException(status_code=500, detail="工具调用无返回内容")
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"搜索患者失败: {str(e)}")
-
-        @app.get("/emr/patients/{patient_id}/history")
-        async def get_medical_history(patient_id: str):
-            """获取患者病史"""
-            if not mcp_session:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
-
-            try:
-                result = await mcp_session.call_tool("get_medical_history", {"patient_id": patient_id})
-                if result.content:
-                    return json.loads(result.content[0].text)
-                else:
-                    raise HTTPException(status_code=500, detail="工具调用无返回内容")
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"获取病史失败: {str(e)}")
-
-        @app.get("/emr/patients/{patient_id}/treatment")
-        async def get_treatment_plan(patient_id: str):
-            """获取患者治疗计划"""
-            if not mcp_session:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
-
-            try:
-                result = await mcp_session.call_tool("get_treatment_plan", {"patient_id": patient_id})
-                if result.content:
-                    return json.loads(result.content[0].text)
-                else:
-                    raise HTTPException(status_code=500, detail="工具调用无返回内容")
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"获取治疗计划失败: {str(e)}")
-
-        # ==================== MCP服务端点 ====================
+        # ==================== 工具服务端点 ====================
 
         @app.get("/mcp/tools")
         async def get_tools():
             """获取所有可用工具的列表"""
-            if not MCP_AVAILABLE:
-                raise HTTPException(status_code=501, detail="MCP功能不可用，请安装相关依赖")
-
-            if not available_tools:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
+            if not TOOL_REGISTRY:
+                raise HTTPException(status_code=503, detail="工具注册表为空")
 
             return {
-                "tools": available_tools,
-                "count": len(available_tools),
-                "mcp_connected": mcp_session is not None
+                "tools": [
+                    {
+                        "name": tool_info["name"],
+                        "description": tool_info["description"],
+                        "parameters": tool_info["input_schema"]
+                    }
+                    for tool_info in TOOL_REGISTRY.values()
+                ],
+                "count": len(TOOL_REGISTRY),
+                "available": True
             }
 
         @app.post("/mcp/call_tool", response_model=ToolResponse)
         async def call_tool(request: ToolCallRequest):
             """调用指定的工具"""
-            if not MCP_AVAILABLE:
-                raise HTTPException(status_code=501, detail="MCP功能不可用，请安装相关依赖")
-
-            if not mcp_session:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
+            if not TOOL_REGISTRY:
+                raise HTTPException(status_code=503, detail="工具注册表为空")
 
             # 验证工具是否存在
-            tool_names = [tool['name'] for tool in available_tools]
-            if request.tool_name not in tool_names:
+            if request.tool_name not in TOOL_REGISTRY:
                 raise HTTPException(
                     status_code=404,
-                    detail=f"工具 '{request.tool_name}' 不存在。可用工具: {tool_names}"
+                    detail=f"工具 '{request.tool_name}' 不存在。可用工具: {list(TOOL_REGISTRY.keys())}"
                 )
 
             try:
-                # 调用MCP工具
-                result = await mcp_session.call_tool(request.tool_name, request.arguments)
-
-                # 提取结果文本
-                if result.content:
-                    result_text = result.content[0].text if result.content else "工具执行成功，但无返回内容"
-                else:
-                    result_text = "工具执行成功，但无返回内容"
+                # 调用工具处理函数
+                handler = TOOL_REGISTRY[request.tool_name]["handler"]
+                result_text = await handler(self.emr_service, request.arguments)
 
                 return ToolResponse(success=True, result=result_text)
 
@@ -445,15 +795,11 @@ class UnifiedEMRService:
         @app.get("/mcp/tool/{tool_name}")
         async def get_tool_info(tool_name: str):
             """获取特定工具的详细信息"""
-            if not MCP_AVAILABLE:
-                raise HTTPException(status_code=501, detail="MCP功能不可用，请安装相关依赖")
+            if not TOOL_REGISTRY:
+                raise HTTPException(status_code=503, detail="工具注册表为空")
 
-            if not available_tools:
-                raise HTTPException(status_code=503, detail="MCP服务器未连接")
-
-            for tool in available_tools:
-                if tool['name'] == tool_name:
-                    return tool
+            if tool_name in TOOL_REGISTRY:
+                return TOOL_REGISTRY[tool_name]
 
             raise HTTPException(
                 status_code=404,
@@ -467,17 +813,24 @@ class UnifiedEMRService:
             """获取患者信息及可用工具"""
             try:
                 # 获取患者信息
-                patient_response = await self.emr_service.app.routes[3].endpoint(patient_id)
+                patient_result = await self.emr_service.get_patient_record({"patient_id": patient_id})
+                patient_data = json.loads(patient_result)
 
                 # 获取可用工具
                 tools_response = {
-                    "tools": available_tools if available_tools else [],
-                    "mcp_available": MCP_AVAILABLE,
-                    "mcp_connected": mcp_session is not None
+                    "tools": [
+                        {
+                            "name": tool_info["name"],
+                            "description": tool_info["description"]
+                        }
+                        for tool_info in TOOL_REGISTRY.values()
+                    ],
+                    "available": True,
+                    "tools_count": len(TOOL_REGISTRY)
                 }
 
                 return {
-                    "patient": patient_response,
+                    "patient": patient_data,
                     "available_tools": tools_response,
                     "integrated": True,
                     "timestamp": datetime.now().isoformat()
@@ -492,25 +845,27 @@ class UnifiedEMRService:
 
         logger.info(f"🚀 启动Med-Aider2统一服务...")
         logger.info(f"🌐 服务地址: http://{self.host}:{self.port}")
-        logger.info(f"📊 EMR服务地址: http://{self.host}:{self.port + 1}")
         logger.info(f"📁 数据目录: {self.data_dir}")
-        logger.info(f"🔧 MCP功能: {'可用' if MCP_AVAILABLE else '不可用'}")
+        logger.info(f"🔧 已注册工具: {len(TOOL_REGISTRY)} 个")
 
         print("=" * 60)
-        print("🏥 Med-Aider2 统一服务")
+        print("🏥 Med-Aider2 统一服务 (合并版本)")
         print("=" * 60)
         print(f"🌐 主服务地址: http://{self.host}:{self.port}")
-        print(f"📊 EMR服务地址: http://{self.host}:{self.port + 1}")
         print(f"📁 数据目录: {self.data_dir}")
-        print(f"🔧 MCP功能: {'✅ 可用' if MCP_AVAILABLE else '❌ 不可用'}")
+        print(f"🔧 已注册工具: {len(TOOL_REGISTRY)} 个")
         print("=" * 60)
         print("📋 主要端点:")
         print("  - GET /          - 服务信息")
         print("  - GET /health    - 健康检查")
         print("  - GET /info      - 详细服务信息")
         print("  - GET /emr/*     - EMR服务端点")
-        print("  - GET /mcp/*     - MCP工具端点")
+        print("  - GET /mcp/*     - 工具端点")
         print("  - GET /integrated/* - 集成端点")
+        print("=" * 60)
+        print("🛠️ 可用工具:")
+        for name in TOOL_REGISTRY.keys():
+            print(f"  - {name}")
         print("=" * 60)
 
         # 启动统一服务

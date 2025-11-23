@@ -100,34 +100,29 @@ kill_port_process $EMR_PORT "EMR服务"
 
 echo ""
 echo "=========================================="
-echo "启动 Med-Aider2 统一服务..."
+echo "启动 Med-Aider2 服务..."
 echo "=========================================="
 
-# 启动统一服务
 echo "启动 Med-Aider2 统一服务 (端口: $UNIFIED_PORT)..."
-export PORT=$UNIFIED_PORT
+echo ""
+
+
+echo "=========================================="
+echo "启动 EMR 统一服务..."
+echo "=========================================="
+export PORT=$EMR_PORT
 python emr_sys/start_service.py &
 
 # 等待服务启动
-echo "等待统一服务启动..."
+echo "等待EMR服务启动..."
 sleep 5
 
 # 检查统一服务是否启动成功
-if check_service_health $UNIFIED_PORT "统一服务"; then
-    echo "✅ Med-Aider2 统一服务启动成功: http://localhost:$UNIFIED_PORT"
+if check_service_health $EMR_PORT "EMR服务"; then
+    echo "✅ EMR服务启动成功: http://localhost:$EMR_PORT"
 else
     echo "❌ 统一服务启动失败"
     exit 1
-fi
-
-# 检查EMR服务是否可用（通过统一服务的健康检查）
-echo "检查EMR服务状态..."
-sleep 3
-health_response=$(curl -s http://localhost:$UNIFIED_PORT/health)
-if echo "$health_response" | grep -q '"status":"healthy"'; then
-    echo "✅ EMR服务通过统一服务健康检查"
-else
-    echo "⚠️  EMR服务状态: 降级模式（通过统一服务访问）"
 fi
 
 echo ""
@@ -135,12 +130,9 @@ echo "=========================================="
 echo "系统启动完成!"
 echo "=========================================="
 echo ""
+
 echo "✅ Med-Aider2 统一服务: http://localhost:$UNIFIED_PORT"
-echo ""
-echo "API文档:"
-echo "- 统一服务: http://localhost:$UNIFIED_PORT/docs"
-echo "- EMR 服务: http://localhost:$UNIFIED_PORT/emr/*"
-echo "- MCP 工具: http://localhost:$UNIFIED_PORT/mcp/*"
+echo "✅ EMR 独立服务: http://localhost:$EMR_PORT"
 echo ""
 echo "测试CLI:"
 echo "source $VENV_PATH/bin/activate && python -m src.core.cli interactive"

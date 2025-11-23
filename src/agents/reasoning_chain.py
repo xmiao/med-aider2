@@ -4,8 +4,7 @@ import logging
 import os
 import sys
 from calendar import IllegalMonthError
-from distutils.util import execute
-from typing import Any
+from typing import Any, List, Dict, Optional
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -123,7 +122,7 @@ class ReasoningChain:
     async def execute_strategy(self, strategy_data: Dict[str, Any]) -> Dict[str, Any]:
         """执行分析后的策略"""
         strategy = strategy_data.get("strategy")
-        user_query = strategy_data.get("user_query")
+        user_query = strategy_data.get("user_query", "")
         session_id = strategy_data.get("session_id", "default")
 
         # 创建推理链来统一管理步骤
@@ -314,9 +313,9 @@ class ReasoningChain:
             reasoning_chain.add_step("启动递归分析", f"分析复杂查询: {message}")
             # 第一步：任务拆解
             decomposition_prompt = f"""
-            请将以下临床查询拆解为具体的执行步骤：
+            请将以下任务符合临床思维地拆解成合理、且简要的步骤（最多三步）：
 
-            查询：{message}
+            任务：{message}
 
             请返回一个JSON数组，每个元素包含：
             - task_id: 任务标识
@@ -339,8 +338,29 @@ class ReasoningChain:
 
             # 解析任务拆解结果
             try:
-                tasks = json.loads(decomposition_response.choices[0].message.content)
-            except json.JSONDecodeError:
+                decomposition_content = decomposition_response.choices[0].message.content
+                tasks_data = json.loads(decomposition_content)
+                
+                # 检查返回的数据结构
+                if isinstance(tasks_data, dict) and "steps" in tasks_data:
+                    tasks = tasks_data["steps"]
+                elif isinstance(tasks_data, list):
+                    tasks = tasks_data
+                else:
+                    tasks = [
+                        {
+                            "task_id": "task_1",
+                            "description": "数据收集和分析",
+                            "tool_required": False
+                        },
+                        {
+                            "task_id": "task_2",
+                            "description": "临床推理和诊断",
+                            "tool_required": False
+                        }
+                    ]
+            except (json.JSONDecodeError, KeyError, AttributeError) as e:
+                print(f"⚠️ 解析任务拆解结果失败: {e}")
                 tasks = [
                     {
                         "task_id": "task_1",
@@ -357,15 +377,18 @@ class ReasoningChain:
             # 创建任务清单
             todo_list = []
             for task in tasks:
-                todo_item = {
-                    "task_id": task.get("task_id"),
-                    "description": task.get("description"),
-                    "tool_required": task.get("tool_required", False),
-                    "tool_name": task.get("tool_name"),
-                    "tool_parameters": task.get("tool_parameters", {}),
-                    "status": "pending"
-                }
-                todo_list.append(todo_item)
+                if isinstance(task, dict):
+                    todo_item = {
+                        "task_id": task.get("task_id"),
+                        "description": task.get("description"),
+                        "tool_required": task.get("tool_required", False),
+                        "tool_name": task.get("tool_name"),
+                        "tool_parameters": task.get("tool_parameters", {}),
+                        "status": "pending"
+                    }
+                    todo_list.append(todo_item)
+                else:
+                    print(f"⚠️ 跳过无效任务数据: {task}")
 
             logger.info(f"📋 任务拆解完成，共 {len(todo_list)} 个任务")
 
@@ -560,8 +583,17 @@ async def test_reasoning_chain():
     print("🧪 开始测试 ReasoningChain...")
 
     # 创建模拟客户端
-    mock_deepseek = deepseek_client
-    emr_client_instance = EMRHTTPClient(base_url="http://localhost:8001")
+    try:
+        mock_deepseek = deepseek_client
+    except Exception as e:
+        print(f"⚠️  DeepSeek 客户端初始化失败: {e}")
+        mock_deepseek = None
+    
+    try:
+        emr_client_instance = EMRHTTPClient(base_url="http://localhost:8001")
+    except Exception as e:
+        print(f"⚠️  EMR 客户端初始化失败: {e}")
+        emr_client_instance = None
 
     # 创建推理链实例
     reasoning_chain = ReasoningChain(mock_deepseek, emr_client_instance)
@@ -692,7 +724,7 @@ async def test_reasoning_chain():
             if execution_success:
                 response = execution_result.get('response', '')
                 if response:
-                    print(f"      响应内容: {response[:100]}{'...' if len(response) > 100 else ''}")
+                    print(f"      响应内容: {response}")
                 
                 tools_used = execution_result.get('tools_used', [])
                 if tools_used:

@@ -72,8 +72,10 @@ check_service_health() {
     echo "检查 $service_name 健康状态..."
     
     while [ $attempt -le $max_attempts ]; do
+            echo http://localhost:$port/health
         if curl -s http://localhost:$port/health > /dev/null; then
             # 额外检查健康响应内容
+            echo http://localhost:$port/health
             health_response=$(curl -s http://localhost:$port/health)
             if echo "$health_response" | grep -q '"status":"healthy"'; then
                 echo "✅ $service_name 健康检查通过"

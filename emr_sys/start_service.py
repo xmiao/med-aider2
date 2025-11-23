@@ -1,5 +1,5 @@
 """
-Med-Aider2 统一服务 - 合并版本
+EMR 统一服务 - 合并版本
 整合EMR HTTP服务、MCP工具和EMR业务逻辑的单一服务
 """
 
@@ -21,6 +21,30 @@ from pydantic import BaseModel
 import uvicorn
 
 logger = logging.getLogger(__name__)
+
+# ==================== 配置常量 ====================
+
+# 医学阈值配置
+MEDICAL_THRESHOLDS = {
+    "blood_pressure_high": 160,
+    "blood_pressure_diastolic_high": 95,
+    "heart_rate_tachycardia": 100,
+    "wbc_high": 11.0,
+    "wbc_low": 4.0,
+    "crp_high": 10.0
+}
+
+# 安全配置
+SECURITY_CONFIG = {
+    "allowed_origins": [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000"
+    ],
+    "allowed_headers": ["Content-Type", "Authorization"],
+    "allowed_methods": ["GET", "POST", "PUT", "DELETE"]
+}
 
 # ==================== 工具注册表系统 ====================
 
@@ -495,22 +519,48 @@ class EMRService:
         
         # 检查生命体征异常
         vital_signs = patient_record.get('current_visit', {}).get('vital_signs', {})
+        
+        # 血压检查
         if vital_signs.get('blood_pressure'):
             bp = vital_signs['blood_pressure']
-            if '160' in bp or '95' in bp:  # 简单的高血压判断
-                alerts.append("高血压警报")
+            try:
+                # 解析血压值 (格式: "120/80 mmHg")
+                if '/' in bp:
+                    systolic, diastolic = bp.split('/')
+                    systolic_value = int(systolic.strip().split()[0])
+                    diastolic_value = int(diastolic.strip().split()[0])
+                    
+                    if systolic_value >= MEDICAL_THRESHOLDS["blood_pressure_high"]:
+                        alerts.append(f"高血压警报 (收缩压: {systolic_value})")
+                    if diastolic_value >= MEDICAL_THRESHOLDS["blood_pressure_diastolic_high"]:
+                        alerts.append(f"高血压警报 (舒张压: {diastolic_value})")
+            except (ValueError, IndexError):
+                logger.warning(f"无法解析血压值: {bp}")
         
+        # 心率检查
         if vital_signs.get('heart_rate'):
             hr = vital_signs['heart_rate']
-            if int(hr.split()[0]) > 100:  # 心动过速
-                alerts.append("心动过速警报")
+            try:
+                hr_value = int(hr.split()[0])
+                if hr_value > MEDICAL_THRESHOLDS["heart_rate_tachycardia"]:
+                    alerts.append(f"心动过速警报 (心率: {hr_value})")
+            except (ValueError, IndexError):
+                logger.warning(f"无法解析心率值: {hr}")
         
         # 检查实验室结果异常
         lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
+        
+        # 白细胞检查
         if lab_results.get('cbc', {}).get('wbc'):
             wbc = lab_results['cbc']['wbc']
-            if float(wbc.split()[0]) > 11.0:  # 白细胞升高
-                alerts.append("白细胞升高警报")
+            try:
+                wbc_value = float(wbc.split()[0])
+                if wbc_value > MEDICAL_THRESHOLDS["wbc_high"]:
+                    alerts.append(f"白细胞升高警报 (WBC: {wbc_value})")
+                elif wbc_value < MEDICAL_THRESHOLDS["wbc_low"]:
+                    alerts.append(f"白细胞降低警报 (WBC: {wbc_value})")
+            except (ValueError, IndexError):
+                logger.warning(f"无法解析白细胞值: {wbc}")
         
         return alerts
     
@@ -531,22 +581,32 @@ class EMRService:
         lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
         trends = {}
         
-        # 简单的趋势分析逻辑
+        # 简单的趋势分析逻辑 - 使用配置常量
         if lab_results.get('cbc', {}).get('wbc'):
-            wbc_value = float(lab_results['cbc']['wbc'].split()[0])
-            if wbc_value > 11.0:
-                trends['wbc'] = "升高(可能感染)"
-            elif wbc_value < 4.0:
-                trends['wbc'] = "降低(需关注)"
-            else:
-                trends['wbc'] = "正常"
+            wbc = lab_results['cbc']['wbc']
+            try:
+                wbc_value = float(wbc.split()[0])
+                if wbc_value > MEDICAL_THRESHOLDS["wbc_high"]:
+                    trends['wbc'] = f"升高(可能感染) - {wbc_value}"
+                elif wbc_value < MEDICAL_THRESHOLDS["wbc_low"]:
+                    trends['wbc'] = f"降低(需关注) - {wbc_value}"
+                else:
+                    trends['wbc'] = f"正常 - {wbc_value}"
+            except (ValueError, IndexError):
+                logger.warning(f"无法解析白细胞值: {wbc}")
+                trends['wbc'] = "无法解析"
         
         if lab_results.get('crp'):
-            crp_value = float(lab_results['crp'].split()[0])
-            if crp_value > 10.0:
-                trends['crp'] = "升高(炎症反应)"
-            else:
-                trends['crp'] = "正常"
+            crp = lab_results['crp']
+            try:
+                crp_value = float(crp.split()[0])
+                if crp_value > MEDICAL_THRESHOLDS["crp_high"]:
+                    trends['crp'] = f"升高(炎症反应) - {crp_value}"
+                else:
+                    trends['crp'] = f"正常 - {crp_value}"
+            except (ValueError, IndexError):
+                logger.warning(f"无法解析CRP值: {crp}")
+                trends['crp'] = "无法解析"
         
         return trends
     
@@ -627,7 +687,7 @@ class ServiceInfoResponse(BaseModel):
 class UnifiedEMRService:
     """统一的EMR服务类"""
 
-    def __init__(self, data_dir: str = "emr_sys/data/patient_records", host: str = "0.0.0.0", port: int = 8000):
+    def __init__(self, data_dir: str = "emr_sys/data/patient_records", host: str = "0.0.0.0", port: int = 8001):
         """初始化统一服务"""
         self.data_dir = data_dir
         self.host = host
@@ -652,7 +712,7 @@ class UnifiedEMRService:
             print("🛑 EMR服务正在关闭...")
 
         app = FastAPI(
-            title="Med-Aider2 统一服务",
+            title="EMR 统一服务",
             description="整合EMR系统和工具功能的单一服务",
             version="2.0.0",
             docs_url="/docs",
@@ -660,13 +720,18 @@ class UnifiedEMRService:
             lifespan=lifespan
         )
 
-        # 添加CORS中间件
+        # 添加CORS中间件 - 改进安全性
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=["*"],
+            allow_origins=[
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://localhost:8000",
+                "http://127.0.0.1:8000"
+            ],  # 限制允许的来源
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "DELETE"],
-            allow_headers=["*"],
+            allow_headers=["Content-Type", "Authorization"],
         )
 
         # 注册路由
@@ -683,7 +748,7 @@ class UnifiedEMRService:
         async def root():
             """统一服务根端点"""
             return ServiceInfoResponse(
-                service_name="Med-Aider2 统一服务",
+                service_name="EMR 统一服务",
                 version="2.0.0",
                 endpoints={
                     "health": "/health",
@@ -738,7 +803,7 @@ class UnifiedEMRService:
             }
 
             return {
-                "service_name": "Med-Aider2 Unified Service",
+                "service_name": "EMR Unified Service",
                 "version": "2.0.0",
                 "components": {
                     "emr": emr_info,
@@ -783,14 +848,16 @@ class UnifiedEMRService:
                 )
 
             try:
-                # 调用工具处理函数
+                # 调用工具处理函数 - 修复函数签名问题
                 handler = TOOL_REGISTRY[request.tool_name]["handler"]
+                # 传递EMRService实例作为第一个参数
                 result_text = await handler(self.emr_service, request.arguments)
 
                 return ToolResponse(success=True, result=result_text)
 
             except Exception as e:
-                return ToolResponse(success=False, error=str(e))
+                logger.error(f"工具调用失败 {request.tool_name}: {str(e)}")
+                return ToolResponse(success=False, error=f"工具执行失败: {str(e)}")
 
         @app.get("/mcp/tool/{tool_name}")
         async def get_tool_info(tool_name: str):
@@ -843,13 +910,13 @@ class UnifiedEMRService:
         """同步运行统一服务"""
         logger = logging.getLogger(__name__)
 
-        logger.info(f"🚀 启动Med-Aider2统一服务...")
+        logger.info(f"🚀 启动EMR统一服务...")
         logger.info(f"🌐 服务地址: http://{self.host}:{self.port}")
         logger.info(f"📁 数据目录: {self.data_dir}")
         logger.info(f"🔧 已注册工具: {len(TOOL_REGISTRY)} 个")
 
         print("=" * 60)
-        print("🏥 Med-Aider2 统一服务 (合并版本)")
+        print("🏥 EMR 统一服务 (合并版本)")
         print("=" * 60)
         print(f"🌐 主服务地址: http://{self.host}:{self.port}")
         print(f"📁 数据目录: {self.data_dir}")
@@ -878,16 +945,16 @@ class UnifiedEMRService:
 
 
 def create_unified_service(data_dir: str = "emr_sys/data/patient_records", host: str = "0.0.0.0",
-                           port: int = 8000) -> UnifiedEMRService:
+                           port: int = 8001) -> UnifiedEMRService:
     """创建统一服务实例"""
     return UnifiedEMRService(data_dir=data_dir, host=host, port=port)
 
 
 def main():
     """主函数"""
-    parser = argparse.ArgumentParser(description="Med-Aider2 统一服务启动器")
+    parser = argparse.ArgumentParser(description="EMR 服务启动器")
     parser.add_argument("--host", default="0.0.0.0", help="服务主机地址")
-    parser.add_argument("--port", type=int, default=8000, help="服务端口")
+    parser.add_argument("--port", type=int, default=8001, help="服务端口")
     parser.add_argument("--data-dir", default="emr_sys/data/patient_records", help="患者数据目录")
 
     args = parser.parse_args()

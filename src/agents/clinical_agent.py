@@ -140,7 +140,7 @@ class RecursiveAnalysisAgent:
         self.parent_agent = parent_agent
         self.recursive_plans = {}
     
-    def analyze_and_plan(self, message: str) -> Dict[str, Any]:
+    async def analyze_and_plan(self, message: str) -> Dict[str, Any]:
         """分析和规划递归任务"""
         logger.info(f"分析递归任务: {message[:50]}...")
         
@@ -157,7 +157,7 @@ class RecursiveAnalysisAgent:
         
         return plan
     
-    def execute_recursive_plan(self, session_id: str) -> Dict[str, Any]:
+    async def execute_recursive_plan(self, session_id: str) -> Dict[str, Any]:
         """执行递归计划"""
         logger.info(f"执行递归计划: {session_id}")
         
@@ -176,182 +176,25 @@ class RecursiveAnalysisAgent:
                 "result": {"success": True, "response": "临床推理完成"}
             }
         ]
+
+        //todo：输入是拆解完毕的步骤，输出是执行的结果。
+        // todo：合并后再分析，作为输出。
         
         return {
             "execution_results": execution_results,
             "success": True
         }
-    
-    async def async_execute_recursive_plan(self, session_id: str) -> Dict[str, Any]:
-        """异步执行递归计划"""
-        return self.execute_recursive_plan(session_id)
 
-
-class ConversationManager:
-    """对话管理器"""
-    
-    def __init__(self):
-        self.conversation_memory = {"default": []}
-        self.patient_records = {"default": PatientRecord()}
-        self.reasoning_chains = {"default": ReasoningChain()}
-    
-    def update_patient_record(self, session_id: str, message: str):
-        """更新患者信息记录"""
-        if session_id not in self.patient_records:
-            self.patient_records[session_id] = PatientRecord()
-        
-        patient_record = self.patient_records[session_id]
-        
-        # 使用优化的患者信息提取
-        extracted_info = optimize_patient_info_extraction(patient_record, message)
-        
-        # 更新患者信息
-        if extracted_info.get("demographics"):
-            patient_record.demographics.update(extracted_info["demographics"])
-        
-        if extracted_info.get("symptoms"):
-            for symptom in extracted_info["symptoms"]:
-                if symptom and symptom not in patient_record.symptoms:
-                    patient_record.symptoms.append(symptom)
-    
-    def get_patient_info(self, session_id: str) -> Dict[str, Any]:
-        """获取患者结构化信息"""
-        if session_id not in self.patient_records:
-            return {}
-        
-        patient_record = self.patient_records[session_id]
-        return {
-            "demographics": patient_record.demographics,
-            "symptoms": patient_record.symptoms,
-            "timeline": patient_record.timeline
-        }
-    
-    def build_clinical_reasoning_messages(self, message: str, session_id: str, patient_info: Dict) -> List:
-        """构建临床推理消息"""
-        system_prompt = self._build_system_prompt(patient_info)
-        messages = [SystemMessage(content=system_prompt)]
-        
-        # 添加会话历史
-        for msg in self.conversation_memory[session_id][-5:]:  # 最近5条消息
-            messages.append(HumanMessage(content=msg.get("user_input", "")))
-            messages.append(SystemMessage(content=msg.get("assistant_response", "")))
-        
-        # 添加当前消息
-        messages.append(HumanMessage(content=message))
-        
-        return messages
-    
-    def _build_system_prompt(self, patient_info: Dict) -> str:
-        """构建系统提示"""
-        return f"""
-你是一个专业的临床推理智能体，基于SOAP-EB框架进行临床推理。
-
-当前患者信息：
-{json.dumps(patient_info, ensure_ascii=False, indent=2)}
-
-请按照以下框架进行临床推理：
-1. 主观信息 (Subjective) - 患者主诉和病史
-2. 客观信息 (Objective) - 体征和检查结果  
-3. 评估 (Assessment) - 诊断和鉴别诊断
-4. 计划 (Plan) - 治疗和管理计划
-5. 循证医学 (Evidence-Based) - 基于证据的建议
-
-请提供结构化的临床推理过程。
-"""
-    
-    def parse_and_update_reasoning(self, session_id: str, response_content: str) -> Dict[str, Any]:
-        """解析响应并更新推理链"""
-        reasoning_chain = self.reasoning_chains[session_id]
-        
-        # 简化的解析逻辑
-        reasoning_chain.add_step("clinical_reasoning", response_content)
-        
-        return {
-            "formatted_response": response_content,
-            "reasoning_steps": reasoning_chain.get_current_chain()
-        }
-    
-    def update_clinical_memory(self, session_id: str, user_input: str, assistant_response: str):
-        """更新临床记忆"""
-        if session_id not in self.conversation_memory:
-            self.conversation_memory[session_id] = []
-        
-        self.conversation_memory[session_id].append({
-            "user_input": user_input,
-            "assistant_response": assistant_response,
-            "timestamp": self._get_timestamp()
-        })
-    
-    def build_enhanced_response(self, structured_response: Dict, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
-        """构建增强的响应"""
-        return {
-            "success": True,
-            "response": structured_response["formatted_response"],
-            "session_id": session_id,
-            "timestamp": self._get_timestamp(),
-            "memory_length": len(self.conversation_memory[session_id]),
-            "reasoning_framework": "SOAP-EB",
-            "patient_info": patient_info,
-            "reasoning_steps": structured_response["reasoning_steps"]
-        }
-    
-    def build_error_response(self, error_message: str, session_id: str) -> Dict[str, Any]:
-        """构建错误响应"""
-        return {
-            "success": False,
-            "error": error_message,
-            "session_id": session_id,
-            "timestamp": self._get_timestamp()
-        }
-    
-    def clear_memory(self, session_id: str) -> bool:
-        """清除指定会话的记忆和状态"""
-        if session_id in self.conversation_memory:
-            self.conversation_memory[session_id] = []
-        if session_id in self.patient_records:
-            self.patient_records[session_id] = PatientRecord()
-        if session_id in self.reasoning_chains:
-            self.reasoning_chains[session_id] = ReasoningChain()
-        return True
-    
-    def get_reasoning_chain(self, session_id: str) -> List[Dict]:
-        """获取思维链信息"""
-        if session_id in self.reasoning_chains:
-            return self.reasoning_chains[session_id].get_current_chain()
-        return []
-    
-    def get_memory_info(self, session_id: str) -> Dict[str, Any]:
-        """获取会话记忆信息"""
-        return {
-            "conversation_count": len(self.conversation_memory.get(session_id, [])),
-            "patient_info": self.get_patient_info(session_id),
-            "reasoning_steps": len(self.get_reasoning_chain(session_id))
-        }
-    
-    def _get_timestamp(self) -> str:
-        """获取时间戳"""
-        from datetime import datetime
-        return datetime.now().isoformat()
-
-
+//todo: 将ToolCallManager合并到 InstrunctionManager中，联合分析决定调用哪一个，统一处理返回结果
 class ToolCallManager:
     """工具调用管理器"""
     
     def __init__(self):
         self.emr_client = EMRHTTPClient()
         self.deepseek_client = None
-    
+
     async def _get_deepseek_client(self):
-        """获取DeepSeek客户端"""
-        if self.deepseek_client is None:
-            try:
-                self.deepseek_client = AsyncOpenAI(
-                    api_key=config.DEEPSEEK_API_KEY,
-                    base_url=config.DEEPSEEK_BASE_URL
-                )
-            except Exception as e:
-                logger.error(f"初始化DeepSeek客户端失败: {str(e)}")
-                return None
+        //todo: 使用 lanchain 的结果，拿到llm的实例，可以支持下面的操作。
         return self.deepseek_client
     
     async def get_available_tools(self) -> List[Dict[str, Any]]:
@@ -501,24 +344,25 @@ class ToolCallManager:
         await self.emr_client.close()
 
 
+//合并到 toolmanager
 class InstructionHandler:
     """指令处理器"""
-    
+
     def __init__(self, llm):
         self.llm = llm
         self.simple_commands = {
             "清除记忆": "clear_memory",
-            "重置会话": "clear_memory", 
+            "重置会话": "clear_memory",
             "查看患者信息": "get_patient_info",
             "查看推理链": "get_reasoning_chain"
         }
         self.emr_service = get_emr_service()
         self.tool_manager = ToolCallManager()
-    
+
     def detect_and_execute_instruction(self, message: str, session_id: str) -> Optional[Dict[str, Any]]:
         """检测并执行指令"""
         message_lower = message.lower().strip()
-        
+
         # 检查简单指令
         for cmd_key, cmd_action in self.simple_commands.items():
             if cmd_key in message_lower:
@@ -528,7 +372,7 @@ class InstructionHandler:
                     "instruction": cmd_action,
                     "session_id": session_id
                 }
-        
+
         # 检查是否需要工具调用
         tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录"]
         if any(keyword in message_lower for keyword in tool_keywords):
@@ -538,26 +382,26 @@ class InstructionHandler:
                 "instruction": "use_tools",
                 "session_id": session_id
             }
-        
+
         return None
-    
+
     async def execute_instruction(self, instruction_data: Dict[str, Any]) -> Dict[str, Any]:
         """执行指令"""
         instruction = instruction_data.get("instruction")
-        
+
         if instruction == "use_tools":
             user_query = instruction_data.get("user_query")
             session_id = instruction_data.get("session_id", "default")
-            
+
             if not user_query:
                 return {
                     "success": False,
                     "error": "未指定用户查询"
                 }
-            
+
             # 使用工具调用管理器处理
             return await self.tool_manager.call_tool_with_llm(user_query, session_id)
-        
+
         return {
             "success": False,
             "error": f"未知指令: {instruction}"
@@ -582,8 +426,7 @@ class ClinicalAgent:
         self.llm = self._initialize_llm()
         
         # 初始化模块
-        self.conversation_manager = ConversationManager()
-        self.instruction_handler = InstructionHandler(self.llm)
+        self.instruction_handler = InstructionHandler(self.llm) //使用合并后的tool
         self.emr_service = get_emr_service()
         self.recursive_agent = RecursiveAnalysisAgent(self)
         
@@ -591,6 +434,7 @@ class ClinicalAgent:
     
     def _initialize_llm(self) -> ChatOpenAI:
         """初始化语言模型"""
+        //todo: 记录一下，全局使用
         return ChatOpenAI(
             model=config.AGENT_MODEL,
             temperature=config.AGENT_TEMPERATURE,
@@ -599,105 +443,34 @@ class ClinicalAgent:
             base_url=config.DEEPSEEK_BASE_URL
         )
     
-    def chat(self, message: str, session_id: str = "default", use_recursive_analysis: bool = True) -> Dict[str, Any]:
-        """
-        与智能体进行临床推理对话
-        
-        Args:
-            message: 用户输入的消息内容
-            session_id: 会话标识符
-            use_recursive_analysis: 是否使用递归分析
-            
-        Returns:
-            包含临床推理过程和结果的响应
-        """
-        logger.info(f"处理会话 {session_id} 的临床推理: {message[:50]}...")
-        
-        try:
-            # 1. 检查是否是简单指令，如果是则直接执行
-            simple_action_result = self.instruction_handler.detect_and_execute_instruction(message, session_id)
-            if simple_action_result:
-                if simple_action_result.get("instruction") == "use_tools":
-                    # 异步执行工具调用
-                    import asyncio
-                    try:
-                        # 检查是否已经有运行的事件循环
-                        loop = asyncio.get_event_loop()
-                        if loop.is_running():
-                            # 如果事件循环正在运行，使用run_coroutine_threadsafe
-                            import concurrent.futures
-                            with concurrent.futures.ThreadPoolExecutor() as executor:
-                                future = executor.submit(
-                                    asyncio.run, 
-                                    self.instruction_handler.execute_instruction({
-                                        "instruction": "use_tools",
-                                        "user_query": message,
-                                        "session_id": session_id
-                                    })
-                                )
-                                return future.result()
-                        else:
-                            # 如果事件循环没有运行，直接使用asyncio.run
-                            return asyncio.run(self.instruction_handler.execute_instruction({
-                                "instruction": "use_tools",
-                                "user_query": message,
-                                "session_id": session_id
-                            }))
-                    except Exception as e:
-                        logger.error(f"异步执行工具调用失败: {str(e)}")
-                        return self.conversation_manager.build_error_response(f"工具调用失败: {str(e)}", session_id)
-                return simple_action_result
-            
-            # 2. 确保会话存在
-            self._ensure_session_exists(session_id)
-            
-            # 3. 如果是第一次对话，自动导入EMR环境信息
-            if len(self.conversation_manager.conversation_memory[session_id]) == 0:
-                message = self.emr_service.enhance_message_with_emr_context(message, session_id)
-            
-            # 4. 更新患者信息
-            self.conversation_manager.update_patient_record(session_id, message)
-            
-            # 5. 获取当前患者信息和思维链
-            patient_info = self.conversation_manager.get_patient_info(session_id)
-            reasoning_chain = self.conversation_manager.reasoning_chains[session_id]
-            
-            # 6. 判断是否需要递归分析
-            if use_recursive_analysis and self._requires_recursive_analysis(message):
-                return self._handle_recursive_analysis(message, session_id, patient_info, reasoning_chain)
-            else:
-                # 使用标准临床推理流程
-                return self._handle_standard_clinical_reasoning(message, session_id, patient_info, reasoning_chain)
-            
-        except Exception as e:
-            logger.error(f"临床推理处理失败: {str(e)}")
-            return self.conversation_manager.build_error_response(str(e), session_id)
-    
-    def _requires_recursive_analysis(self, message: str) -> bool:
-        """判断是否需要递归分析"""
-        # 简化的判断逻辑
-        complexity_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
-        if any(keyword in message for keyword in complexity_keywords):
-            return True
-        
-        # 如果消息长度超过阈值，考虑使用递归分析
-        if len(message) > 200:
-            return True
-        
-        return False
-    
-    def _handle_recursive_analysis(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
+    # 合并到toolmanager
+    # def _requires_recursive_analysis(self, message: str) -> bool:
+    #     """判断是否需要递归分析"""
+    #     # 简化的判断逻辑
+    #     complexity_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
+    #     if any(keyword in message for keyword in complexity_keywords):
+    #         return True
+    #
+    #     # 如果消息长度超过阈值，考虑使用递归分析
+    #     if len(message) > 200:
+    #         return True
+    #
+    #     return False
+
+    // 启动递归分析。
+    async def _handle_recursive_analysis(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
         """处理递归分析任务"""
         logger.info(f"启动递归分析: {message[:50]}...")
         
         # 1. 分析和规划
-        analysis_result = self.recursive_agent.analyze_and_plan(message)
+        analysis_result = await self.recursive_agent.analyze_and_plan(message)
         
         # 2. 执行递归计划
-        execution_result = self.recursive_agent.execute_recursive_plan(session_id)
+        execution_result = await self.recursive_agent.execute_recursive_plan(session_id)
         
         # 3. 整合结果
-        final_response = self._integrate_recursive_results(analysis_result, execution_result, session_id)
+        //执行完毕即为结果，不需要再合并分析
+        //final_response = self._integrate_recursive_results(analysis_result, execution_result, session_id)
         
         # 4. 更新记忆
         self.conversation_manager.update_clinical_memory(session_id, message, final_response)
@@ -714,7 +487,8 @@ class ClinicalAgent:
             "analysis_result": analysis_result,
             "execution_result": execution_result
         }
-    
+
+    //合并到tool manager中，判断指令如何处理。
     def _handle_standard_clinical_reasoning(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
         """处理标准临床推理"""
         # 构建增强的临床推理消息
@@ -734,6 +508,7 @@ class ClinicalAgent:
             structured_response, session_id, patient_info, reasoning_chain
         )
 
+    //合并到递归分析中，作为自然结果的一部分，而非独立调用。
     def _integrate_recursive_results(self, analysis_result: Dict, execution_result: Dict, session_id: str) -> str:
         """整合递归分析结果"""
         # 构建综合响应
@@ -802,10 +577,10 @@ class ClinicalAgent:
         
         return "\n".join(response_parts)
     
-    @time_operation("async_chat")
-    async def async_chat(self, message: str, session_id: str = "default", use_recursive_analysis: bool = True) -> Dict[str, Any]:
+    @time_operation("chat")
+    async def chat(self, message: str, session_id: str = "default", use_recursive_analysis: bool = True) -> Dict[str, Any]:
         """
-        异步与智能体进行临床推理对话
+        与智能体进行临床推理对话
         
         Args:
             message: 用户输入的消息内容
@@ -851,7 +626,8 @@ class ClinicalAgent:
             for symptom in extracted_info["symptoms"]:
                 if symptom and symptom not in patient_record.symptoms:
                     patient_record.symptoms.append(symptom)
-    
+
+    //放到 toolmanager 中，联合判断一个指令如何处理，可以是简单的，也可能是需要深入分析，或者递归拆解。
     async def _async_requires_recursive_analysis(self, message: str) -> bool:
         """异步判断是否需要递归分析"""
         # 使用简化的判断逻辑，避免额外的LLM调用
@@ -865,15 +641,16 @@ class ClinicalAgent:
         
         return False
     
+    //放到 toolmanager 中，联合判断一个指令如何处理，可以是简单的，也可能是需要深入分析，或者递归拆解。
     async def _async_handle_recursive_analysis(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
         """异步处理递归分析任务"""
         logger.info(f"异步启动递归分析: {message[:50]}...")
         
         # 1. 分析和规划
-        analysis_result = self.recursive_agent.analyze_and_plan(message)
+        analysis_result = await self.recursive_agent.analyze_and_plan(message)
         
-        # 2. 异步执行递归计划
-        execution_result = await self.recursive_agent.async_execute_recursive_plan(session_id)
+        # 2. 执行递归计划
+        execution_result = await self.recursive_agent.execute_recursive_plan(session_id)
         
         # 3. 整合结果
         final_response = self._integrate_recursive_results(analysis_result, execution_result, session_id)
@@ -894,13 +671,14 @@ class ClinicalAgent:
             "execution_result": execution_result
         }
     
+    //放到 toolmanager 中，联合判断一个指令如何处理，可以是简单的，也可能是需要深入分析，或者递归拆解。
     async def _async_handle_standard_clinical_reasoning(self, message: str, session_id: str, patient_info: Dict, reasoning_chain: ReasoningChain) -> Dict[str, Any]:
         """异步处理标准临床推理"""
         # 构建增强的临床推理消息
         messages = self.conversation_manager.build_clinical_reasoning_messages(message, session_id, patient_info)
         
-        # 异步调用语言模型获取临床推理响应
-        response = await async_executor.invoke_async(self.llm, messages)
+        # 直接使用同步调用，因为LangChain的ChatOpenAI没有原生异步支持
+        response = self.llm.invoke(messages)
         
         # 解析响应并更新思维链
         structured_response = self.conversation_manager.parse_and_update_reasoning(session_id, response.content)
@@ -912,73 +690,6 @@ class ClinicalAgent:
         return self.conversation_manager.build_enhanced_response(
             structured_response, session_id, patient_info, reasoning_chain
         )
-    
-    async def stream_chat(self, message: str, session_id: str = "default") -> AsyncGenerator[Dict[str, Any], None]:
-        """
-        流式与智能体进行临床推理对话
-        
-        Args:
-            message: 用户输入的消息内容
-            session_id: 会话标识符
-            
-        Yields:
-            流式响应事件
-        """
-        logger.info(f"处理流式会话 {session_id} 的临床推理: {message[:50]}...")
-        
-        try:
-            # 1. 确保会话存在
-            self._ensure_session_exists(session_id)
-            
-            # 2. 检查是否是简单指令，如果是则直接执行
-            simple_action_result = self.instruction_handler.detect_and_execute_instruction(message, session_id)
-            if simple_action_result:
-                # 对于简单指令，直接返回完整响应，不使用流式
-                yield {"type": "start", "session_id": session_id}
-                yield {"type": "instruction", "content": "✅ 识别到系统指令，正在执行..."}
-                yield {"type": "chunk", "content": simple_action_result.get("response", "")}
-                yield {"type": "end", "success": True}
-                return
-            
-            # 3. 如果是第一次对话，自动导入EMR环境信息
-            if len(self.conversation_manager.conversation_memory[session_id]) == 0:
-                message = self.emr_service.enhance_message_with_emr_context(message, session_id)
-            
-            # 4. 更新患者信息
-            self.conversation_manager.update_patient_record(session_id, message)
-            
-            # 5. 获取当前患者信息
-            patient_info = self.conversation_manager.get_patient_info(session_id)
-            
-            # 6. 构建临床推理消息
-            messages = self.conversation_manager.build_clinical_reasoning_messages(message, session_id, patient_info)
-            
-            # 7. 发送开始事件
-            yield {"type": "start", "session_id": session_id}
-            
-            # 8. 发送思考事件
-            yield {"type": "thinking", "content": "🧠 正在分析临床信息..."}
-            
-            # 9. 使用真正的LLM流式输出
-            full_response = ""
-            async for chunk in self._stream_llm_response(messages):
-                if chunk.get("type") == "chunk":
-                    content = chunk.get("content", "")
-                    full_response += content
-                    yield {"type": "chunk", "content": content}
-                elif chunk.get("type") == "thinking":
-                    yield {"type": "reasoning_chunk", "content": chunk.get("content", "")}
-            
-            # 10. 更新会话记忆
-            self.conversation_manager.update_clinical_memory(session_id, message, full_response)
-            
-            # 11. 发送结束事件
-            yield {"type": "end", "success": True}
-            
-        except Exception as e:
-            logger.error(f"流式临床推理处理失败: {str(e)}")
-            yield {"type": "error", "content": f"处理失败: {str(e)}"}
-            yield {"type": "end", "success": False}
 
     async def _stream_llm_response(self, messages: List) -> AsyncGenerator[Dict[str, Any], None]:
         """
@@ -1073,10 +784,6 @@ class ClinicalAgent:
     def clear_memory(self, session_id: str = "default") -> bool:
         """清除指定会话的记忆和状态"""
         return self.conversation_manager.clear_memory(session_id)
-    
-    def get_patient_info(self, session_id: str = "default") -> Dict[str, Any]:
-        """获取患者结构化信息"""
-        return self.conversation_manager.get_patient_info(session_id)
     
     def get_reasoning_chain(self, session_id: str = "default") -> List[Dict]:
         """获取思维链信息"""

@@ -263,7 +263,7 @@ class ReasoningChain:
                     )
 
                 # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
-                logger.info("🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
+                # logger.info("🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
                 try:
                     final_response = await call_llm_with_response(
                         user_prompt="请基于工具调用结果回答用户的问题",
@@ -305,7 +305,7 @@ class ReasoningChain:
     async def handle_recursive_analysis(self, message: str, session_id: str,
                                         reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
         """处理递归分析任务"""
-        logger.info(f"🔄 启动递归分析: {message[:50]}...")
+        logger.info(f"🔄 启动递归分析: {message}...")
 
         if reasoning_chain is None:
             reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
@@ -331,8 +331,11 @@ class ReasoningChain:
             decomposition_response = await call_llm_with_response(
                 user_prompt=decomposition_prompt,
                 model=config.AGENT_MODEL,
-                temperature=0.1
+                temperature=0.1,
+                response_format_type='json_object'
             )
+
+            print(f"""decomposition_response: {decomposition_response.choices[0].message.content}""")
 
             # 解析任务拆解结果
             try:
@@ -575,21 +578,21 @@ async def test_reasoning_chain():
         #     "query": "重置会话",
         #     "expected_strategy": "simple_command"
         # },
-        {
-            "name": "工具调用测试 - 查看患者信息",
-            "query": "查看患者 P001 的信息",
-            "expected_strategy": "tool_call"
-        },
         # {
-        #     "name": "工具调用测试 - 搜索病历",
-        #     "query": "搜索李四的病历记录",
+        #     "name": "工具调用测试 - 查看患者信息",
+        #     "query": "查看患者 P001 的信息",
         #     "expected_strategy": "tool_call"
         # },
         # {
-        #     "name": "复杂查询测试 - 肺癌风险评估",
-        #     "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
-        #     "expected_strategy": "recursive"
+        #     "name": "工具调用测试 - 搜索病历",
+        #     "query": "搜索黎明的病历记录",
+        #     "expected_strategy": "tool_call"
         # },
+        {
+            "name": "复杂查询测试 - 肺癌风险评估",
+            "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
+            "expected_strategy": "recursive"
+        },
         # {
         #     "name": "复杂查询测试 - 心电图分析",
         #     "query": "患者男性，55岁，有高血压病史，近期出现胸痛症状，心电图显示窦性心动过速，ST段压低，T波倒置，请分析心电图结果并建议进一步检查",

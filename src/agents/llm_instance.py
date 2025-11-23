@@ -18,8 +18,9 @@ except Exception as e:
     exit()
 
 
-async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat", 
+async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat",
                    messages: list = None, tools: list = None, tool_choice: str = None,
+                   response_format_type: str = None,
                    temperature: float = 0.7, max_tokens: int = 2048) -> str:
     """
     调用 LLM 的主函数
@@ -36,6 +37,7 @@ async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "de
     
     Returns:
         LLM 的响应文本
+        :param response_format_type:
     """
     try:
         # 构建消息列表
@@ -62,6 +64,8 @@ async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "de
             call_params["tools"] = tools
         if tool_choice:
             call_params["tool_choice"] = tool_choice
+        if response_format_type:
+            call_params["response_format"] = {"type": response_format_type}
 
         # 调用 DeepSeek API
         response = await deepseek_client.chat.completions.create(**call_params)
@@ -73,9 +77,10 @@ async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "de
         return f"调用 LLM 时出错: {str(e)}"
 
 
-async def call_llm_with_response(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat", 
-                                messages: list = None, tools: list = None, tool_choice: str = None,
-                                temperature: float = 0.7, max_tokens: int = 2048):
+async def call_llm_with_response(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat",
+                                 messages: list = None, tools: list = None, tool_choice: str = None,
+                                 response_format_type: str = None,
+                                 temperature: float = 0.7, max_tokens: int = 2048):
     """
     调用 LLM 并返回完整响应对象
     
@@ -117,6 +122,8 @@ async def call_llm_with_response(user_prompt: str, system_prompt: str = None, mo
             call_params["tools"] = tools
         if tool_choice:
             call_params["tool_choice"] = tool_choice
+        if response_format_type:
+            call_params["response_format"] = {"type": response_format_type}
 
         # 调用 DeepSeek API
         response = await deepseek_client.chat.completions.create(**call_params)

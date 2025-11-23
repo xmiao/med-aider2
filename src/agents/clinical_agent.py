@@ -4,12 +4,11 @@
 支持完整的、深入的临床对话，包括简单命令、推理命令和复杂临床场景
 """
 
-import json
 import logging
 import os
 import sys
-from typing import Any, Dict, List, Optional
 from datetime import datetime
+from typing import Any
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -22,6 +21,7 @@ from src.utils.optimizations import time_operation
 
 logger = logging.getLogger(__name__)
 
+
 class ClinicalAgent:
     """
     增强版临床智能体
@@ -33,28 +33,28 @@ class ClinicalAgent:
     - 复杂临床场景处理
     - 紧急情况评估
     """
-    
+
     def __init__(self):
         """初始化增强版临床智能体"""
         logger.info("🚀 初始化增强版临床智能体...")
-        
+
         # 验证配置
         config.validate_config()
-        
+
         # 初始化全局 DeepSeek 客户端
         self.deepseek_client = self._initialize_deepseek_client()
-        
+
         # 初始化EMR客户端
         self.emr_client = EMRHTTPClient(base_url="http://localhost:8001")
-        
+
         # 初始化临床推理引擎
         self.reasoning_engine = ReasoningChain(self.deepseek_client, self.emr_client)
-        
+
         # 会话管理
         self.sessions = {}
-        
+
         logger.info("✅ 增强版临床智能体初始化完成")
-    
+
     def _initialize_deepseek_client(self):
         """初始化 DeepSeek 客户端"""
         try:
@@ -63,7 +63,6 @@ class ClinicalAgent:
         except Exception as e:
             logger.error(f"❌ 初始化 DeepSeek 客户端失败: {e}")
             raise
-    
 
     @time_operation("clinical_chat")
     async def chat(self, message: str, session_id: str = "default") -> Dict[str, Any]:
@@ -78,24 +77,24 @@ class ClinicalAgent:
             包含临床推理过程和结果的响应
         """
         logger.info(f"💬 处理临床对话 [{session_id}]: {message[:50]}...")
-        
+
         try:
             # 使用临床推理引擎处理对话
             result = await self.reasoning_engine.execute_clinical_dialogue(message, session_id)
-            
+
             # 记录会话历史
             if session_id not in self.sessions:
                 self.sessions[session_id] = []
-            
+
             self.sessions[session_id].append({
                 "timestamp": self._get_timestamp(),
                 "user_message": message,
                 "agent_response": result.get("response", ""),
                 "mode": result.get("mode", "unknown")
             })
-            
+
             return result
-            
+
         except Exception as e:
             logger.error(f"❌ 临床对话处理失败: {e}")
             return {
@@ -135,6 +134,7 @@ class ClinicalAgent:
 # 全局增强版临床智能体实例
 enhanced_agent_instance = ClinicalAgent()
 
+
 # 同步包装方法
 def sync_chat(message: str, session_id: str = "default") -> Dict[str, Any]:
     """
@@ -153,10 +153,9 @@ def sync_chat(message: str, session_id: str = "default") -> Dict[str, Any]:
     except RuntimeError:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-    
+
     if loop.is_running():
         # 如果事件循环已经在运行，使用 run_coroutine_threadsafe
-        import threading
         future = asyncio.run_coroutine_threadsafe(enhanced_agent_instance.chat(message, session_id), loop)
         return future.result()
     else:
@@ -167,12 +166,12 @@ def sync_chat(message: str, session_id: str = "default") -> Dict[str, Any]:
 async def test_enhanced_clinical_agent():
     """测试增强版临床智能体功能"""
     print("🧪 开始测试增强版临床智能体...")
-    
+
     try:
         # 初始化智能体
         agent = ClinicalAgent()
         print("✅ 增强版临床智能体初始化成功")
-        
+
         # 测试用例
         test_cases = [
             # {
@@ -206,20 +205,20 @@ async def test_enhanced_clinical_agent():
             #     "expected_mode": "clinical_reasoning"
             # }
         ]
-        
+
         results = []
-        
+
         for test_case in test_cases:
             print(f"\n📋 测试: {test_case['name']}")
             print(f"   查询: {test_case['query'][:60]}...")
-            
+
             try:
                 result = await agent.chat(test_case["query"], "test_session")
-                
+
                 if result.get("success"):
                     actual_mode = result.get("mode", "unknown")
                     expected_mode = test_case["expected_mode"]
-                    
+
                     print(f"   ✅ 执行成功")
                     print(f"   检测模式: {actual_mode}")
                     print(f"   预期模式: {expected_mode}")
@@ -229,10 +228,10 @@ async def test_enhanced_clinical_agent():
 
                     if result.get("tools_used"):
                         print(f"   使用工具: {result.get('tools_used')}")
-                    
+
                 else:
                     print(f"   ❌ 执行失败: {result.get('error', '未知错误')}")
-                
+
                 results.append({
                     "test_name": test_case["name"],
                     "success": result.get("success", False),
@@ -242,7 +241,7 @@ async def test_enhanced_clinical_agent():
                     "response_length": len(result.get("response", "")),
                     "tools_used": result.get("tools_used", [])
                 })
-                
+
             except Exception as e:
                 print(f"   💥 测试异常: {e}")
                 results.append({
@@ -250,18 +249,18 @@ async def test_enhanced_clinical_agent():
                     "success": False,
                     "error": str(e)
                 })
-        
+
         # 生成测试报告
         print(f"\n📊 测试报告:")
         total_tests = len(test_cases)
         success_count = sum(1 for r in results if r.get("success", False))
         mode_match_count = sum(1 for r in results if r.get("mode_match", False))
-        
+
         print(f"   总测试数: {total_tests}")
         print(f"   成功数: {success_count}")
-        print(f"   成功率: {success_count/total_tests*100:.1f}%")
-        print(f"   模式匹配率: {mode_match_count/total_tests*100:.1f}%")
-        
+        print(f"   成功率: {success_count / total_tests * 100:.1f}%")
+        print(f"   模式匹配率: {mode_match_count / total_tests * 100:.1f}%")
+
         # 按模式统计
         mode_stats = {}
         for result in results:
@@ -269,22 +268,22 @@ async def test_enhanced_clinical_agent():
             if mode not in mode_stats:
                 mode_stats[mode] = 0
             mode_stats[mode] += 1
-        
+
         print(f"\n📈 模式使用统计:")
         for mode, count in mode_stats.items():
             print(f"   {mode}: {count} 次")
-        
+
         # 显示会话历史
         print(f"\n📝 会话历史:")
         history = agent.get_session_history("test_session")
         for i, msg in enumerate(history, 1):
             print(f"   {i}. [{msg['mode']}] {msg['user_message']}")
-        
+
         print(f"\n🎉 增强版临床智能体测试完成!")
-        
+
         # 关闭 EMR 客户端连接
         await agent.emr_client.close()
-        
+
     except Exception as e:
         print(f"❌ 测试失败: {e}")
         import traceback
@@ -293,6 +292,6 @@ async def test_enhanced_clinical_agent():
 
 if __name__ == '__main__':
     import asyncio
-    
+
     # 运行测试
     asyncio.run(test_enhanced_clinical_agent())

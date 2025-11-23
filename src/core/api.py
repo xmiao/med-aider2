@@ -9,19 +9,17 @@ Med-Aider2 RESTful API 服务模块
 - /config: 系统配置信息
 """
 
-import logging
 import json
-import time
-import asyncio
+import logging
+from typing import Optional, Dict
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
 
 from src.agents.clinical_agent import sync_chat
 from src.core.config import config
-
 
 # 配置日志
 logger = logging.getLogger(__name__)
@@ -129,13 +127,13 @@ async def chat_with_agent(request: ChatRequest):
         智能体的临床分析响应
     """
     logger.info(f"处理聊天请求 - 会话: {request.session_id}")
-    
+
     try:
         result = sync_chat(
             message=request.message,
             session_id=request.session_id
         )
-        
+
         if result["success"]:
             logger.info(f"聊天请求处理成功 - 会话: {request.session_id}")
             return ChatResponse(
@@ -150,7 +148,7 @@ async def chat_with_agent(request: ChatRequest):
                 status_code=500,
                 detail=f"智能体处理失败: {result['error']}"
             )
-            
+
     except Exception as e:
         logger.error(f"服务器内部错误: {str(e)}")
         raise HTTPException(
@@ -173,13 +171,13 @@ async def async_chat_with_agent(request: ChatRequest):
         智能体的临床分析响应
     """
     logger.info(f"处理异步聊天请求 - 会话: {request.session_id}")
-    
+
     try:
         result = await agent_instance.async_chat(
             message=request.message,
             session_id=request.session_id
         )
-        
+
         if result["success"]:
             logger.info(f"异步聊天请求处理成功 - 会话: {request.session_id}")
             return ChatResponse(
@@ -194,7 +192,7 @@ async def async_chat_with_agent(request: ChatRequest):
                 status_code=500,
                 detail=f"异步智能体处理失败: {result['error']}"
             )
-            
+
     except Exception as e:
         logger.error(f"异步服务器内部错误: {str(e)}")
         raise HTTPException(
@@ -217,19 +215,19 @@ async def stream_chat_with_agent(request: ChatRequest):
         流式响应，实时输出智能体的思考过程
     """
     logger.info(f"处理流式聊天请求 - 会话: {request.session_id}")
-    
+
     async def generate_stream():
         """生成真正的流式响应"""
         try:
             # 使用agent的流式聊天方法
             async for event in agent_instance.stream_chat(request.message, request.session_id):
                 yield f"data: {json.dumps(event)}\n\n"
-                
+
         except Exception as e:
             logger.error(f"流式聊天处理失败: {str(e)}")
             yield f"data: {json.dumps({'type': 'error', 'content': f'处理失败: {str(e)}'})}\n\n"
             yield f"data: {json.dumps({'type': 'end', 'success': False})}\n\n"
-    
+
     return StreamingResponse(
         generate_stream(),
         media_type="text/event-stream",
@@ -256,10 +254,10 @@ async def clear_memory(request: ClearMemoryRequest):
         清除操作的结果
     """
     logger.info(f"清除记忆请求 - 会话: {request.session_id}")
-    
+
     try:
         success = agent_instance.clear_memory(request.session_id)
-        
+
         if success:
             logger.info(f"记忆清除成功 - 会话: {request.session_id}")
             return ClearMemoryResponse(
@@ -273,7 +271,7 @@ async def clear_memory(request: ClearMemoryRequest):
                 status_code=500,
                 detail="清除记忆失败"
             )
-            
+
     except Exception as e:
         logger.error(f"清除记忆失败: {str(e)}")
         raise HTTPException(
@@ -296,7 +294,7 @@ async def get_memory_info(session_id: str = "default"):
         会话记忆信息
     """
     logger.info(f"获取记忆信息 - 会话: {session_id}")
-    
+
     try:
         memory_info = agent_instance.get_memory_info(session_id)
         return MemoryInfoResponse(**memory_info)
@@ -320,17 +318,13 @@ async def get_config():
     }
 
 
-
-
-
-
 # ==================== 应用启动 ====================
 
 if __name__ == "__main__":
     import uvicorn
-    
+
     logger.info("启动 Med-Aider2 API 服务器...")
-    
+
     # 使用不同的端口避免与 EMR 服务冲突
     uvicorn.run(
         app,

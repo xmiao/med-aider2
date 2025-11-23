@@ -1,9 +1,11 @@
-import aiohttp
 import logging
 from typing import Dict, Any, List
 
+import aiohttp
+
 # 配置日志记录器
 logger = logging.getLogger(__name__)
+
 
 class EMRHTTPClient:
     """EMR HTTP API 客户端类"""
@@ -56,7 +58,7 @@ class EMRHTTPClient:
             "tool_name": tool_name,
             "arguments": arguments
         })
-        
+
         # EMR 服务返回的 result 字段是 JSON 字符串，需要额外解析
         if result.get("success") and "result" in result:
             try:
@@ -96,24 +98,25 @@ class EMRHTTPClient:
 if __name__ == "__main__":
     import asyncio
     import sys
-    
+
+
     async def run_self_contained_tests():
         """运行自包含测试"""
         print("🧪 开始 EMR HTTP 客户端自包含测试...")
-        
+
         emr_client = EMRHTTPClient(base_url="http://localhost:8001")
-        
+
         try:
             # 测试 1: 基本连接测试
             print("\n1️⃣ 测试基本连接...")
             tools = await emr_client.get_available_tools()
             print(f"   ✅ 连接成功，获取到 {len(tools)} 个工具")
-            
+
             # 测试 2: 获取患者列表
             print("\n2️⃣ 测试获取患者列表...")
             patients = await emr_client.get_available_patients()
             print(f"   ✅ 获取到 {len(patients)} 个患者: {patients}")
-            
+
             if patients:
                 # 测试 3: 获取患者记录
                 print(f"\n3️⃣ 测试获取患者记录 (ID: {patients[0]})...")
@@ -123,7 +126,7 @@ if __name__ == "__main__":
                     print(f"   ✅ 成功获取患者记录: {patient_info.get('name', '未知')}")
                 else:
                     print(f"   ❌ 获取患者记录失败: {record.get('error')}")
-                
+
                 # 测试 4: 获取 EMR 上下文
                 print(f"\n4️⃣ 测试获取 EMR 上下文 (ID: {patients[0]})...")
                 context = await emr_client.get_emr_context(patients[0])
@@ -131,7 +134,7 @@ if __name__ == "__main__":
                     print(f"   ✅ 成功获取 EMR 上下文")
                 else:
                     print(f"   ❌ 获取 EMR 上下文失败: {context.get('error')}")
-                
+
                 # 测试 5: 直接调用工具
                 print(f"\n5️⃣ 测试直接调用工具 (ID: {patients[0]})...")
                 medical_history = await emr_client.call_tool("get_medical_history", {"patient_id": patients[0]})
@@ -139,7 +142,7 @@ if __name__ == "__main__":
                     print(f"   ✅ 成功获取医疗史")
                 else:
                     print(f"   ❌ 获取医疗史失败: {medical_history.get('error')}")
-            
+
             # 测试 6: 错误处理
             print(f"\n6️⃣ 测试错误处理...")
             invalid_result = await emr_client.get_patient_record("INVALID_PATIENT_999")
@@ -147,18 +150,19 @@ if __name__ == "__main__":
                 print(f"   ✅ 错误处理正常: {invalid_result.get('error')}")
             else:
                 print(f"   ❌ 错误处理异常")
-            
+
             print(f"\n🎉 自包含测试完成!")
-            
+
         except Exception as e:
             print(f"❌ 测试过程中发生异常: {e}")
             import traceback
             traceback.print_exc()
             sys.exit(1)
-        
+
         finally:
             await emr_client.close()
-    
+
+
     # 运行测试
     try:
         asyncio.run(run_self_contained_tests())

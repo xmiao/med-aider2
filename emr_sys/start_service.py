@@ -10,7 +10,7 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Dict, Any, List, Optional, Callable
+from typing import Dict, Any, List, Callable
 
 # 添加项目根目录到Python路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -51,8 +51,10 @@ SECURITY_CONFIG = {
 # 工具注册表：集中管理所有工具的定义和实现
 TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {}
 
+
 def register_tool(name: str, description: str, input_schema: dict):
     """装饰器工厂：自动注册工具到注册表"""
+
     def decorator(func: Callable):
         # 将工具信息存储到注册表
         TOOL_REGISTRY[name] = {
@@ -62,6 +64,7 @@ def register_tool(name: str, description: str, input_schema: dict):
             "handler": func
         }
         return func
+
     return decorator
 
 
@@ -74,7 +77,7 @@ class EMRService:
     提供患者病历查询、EMR页面上下文获取、症状搜索等核心功能。
     使用工具注册表模式进行优化管理，提高代码可维护性和扩展性。
     """
-    
+
     def __init__(self, data_dir: str = "emr_sys/data/patient_records"):
         """
         初始化EMR服务
@@ -85,14 +88,14 @@ class EMRService:
         self.data_dir = data_dir
         self.patient_records = {}
         self._load_patient_records()
-    
+
     def _load_patient_records(self) -> None:
         """加载患者病历数据"""
         try:
             if not os.path.exists(self.data_dir):
                 logger.warning(f"数据目录不存在: {self.data_dir}")
                 return
-            
+
             for filename in os.listdir(self.data_dir):
                 if filename.endswith('.json'):
                     file_path = os.path.join(self.data_dir, filename)
@@ -105,11 +108,11 @@ class EMRService:
                                 logger.info(f"加载患者记录: {patient_id}")
                     except Exception as e:
                         logger.error(f"加载患者记录失败 {filename}: {str(e)}")
-            
+
             logger.info(f"成功加载 {len(self.patient_records)} 个患者记录")
         except Exception as e:
             logger.error(f"加载患者记录目录失败: {str(e)}")
-    
+
     @register_tool(
         name="get_available_patients",
         description="获取可用的患者列表",
@@ -122,13 +125,13 @@ class EMRService:
         """获取可用的患者列表"""
         patients = list(self.patient_records.keys())
         result = {
-            "success": True, 
+            "success": True,
             "available_patients": patients,
             "total_patients": len(patients),
             "timestamp": datetime.now().isoformat()
         }
         return json.dumps(result, ensure_ascii=False, indent=2)
-    
+
     @register_tool(
         name="get_patient_record",
         description="获取患者完整病历信息",
@@ -159,7 +162,7 @@ class EMRService:
                 "success": False,
                 "error": "缺少必要参数: patient_id"
             }, ensure_ascii=False)
-        
+
         if patient_id in self.patient_records:
             result = {
                 "success": True,
@@ -174,9 +177,9 @@ class EMRService:
                 "error": f"未找到患者记录: {patient_id}",
                 "available_patients": list(self.patient_records.keys())
             }
-        
+
         return json.dumps(result, ensure_ascii=False, indent=2)
-    
+
     @register_tool(
         name="get_emr_page_context",
         description="获取EMR页面上下文信息",
@@ -212,9 +215,9 @@ class EMRService:
                 "success": False,
                 "error": "缺少必要参数: patient_id"
             }, ensure_ascii=False)
-        
+
         page_type = arguments.get("page_type", "current")
-        
+
         if patient_id not in self.patient_records:
             result = {
                 "success": False,
@@ -222,10 +225,10 @@ class EMRService:
                 "available_patients": list(self.patient_records.keys())
             }
             return json.dumps(result, ensure_ascii=False, indent=2)
-        
+
         patient_record = self.patient_records[patient_id]
         emr_context = patient_record.get('emr_context', {})
-        
+
         # 根据页面类型返回不同的上下文信息
         if page_type == "overview":
             context_info = {
@@ -256,7 +259,7 @@ class EMRService:
             }
         else:  # current page
             context_info = emr_context
-        
+
         result = {
             "success": True,
             "patient_id": patient_id,
@@ -265,9 +268,9 @@ class EMRService:
             "timestamp": datetime.now().isoformat(),
             "source": "模拟EMR系统"
         }
-        
+
         return json.dumps(result, ensure_ascii=False, indent=2)
-    
+
     @register_tool(
         name="search_patients_by_symptoms",
         description="根据症状搜索匹配的患者",
@@ -299,19 +302,19 @@ class EMRService:
                 "success": False,
                 "error": "缺少必要参数: symptoms"
             }, ensure_ascii=False)
-        
+
         matched_patients = []
-        
+
         for patient_id, record in self.patient_records.items():
             patient_symptoms = record.get('current_visit', {}).get('symptoms', [])
-            
+
             # 简单的症状匹配逻辑
             matched_symptoms = []
             for symptom in symptoms:
                 for patient_symptom in patient_symptoms:
                     if symptom.lower() in patient_symptom.lower():
                         matched_symptoms.append(patient_symptom)
-            
+
             if matched_symptoms:
                 matched_patients.append({
                     "patient_id": patient_id,
@@ -322,7 +325,7 @@ class EMRService:
                     "matched_symptoms": matched_symptoms,
                     "primary_diagnosis": record.get('assessment', {}).get('primary_diagnosis')
                 })
-        
+
         result = {
             "success": True,
             "search_symptoms": symptoms,
@@ -330,9 +333,9 @@ class EMRService:
             "total_matches": len(matched_patients),
             "timestamp": datetime.now().isoformat()
         }
-        
+
         return json.dumps(result, ensure_ascii=False, indent=2)
-    
+
     @register_tool(
         name="get_medical_history",
         description="获取患者详细病史信息",
@@ -363,7 +366,7 @@ class EMRService:
                 "success": False,
                 "error": "缺少必要参数: patient_id"
             }, ensure_ascii=False)
-        
+
         if patient_id not in self.patient_records:
             result = {
                 "success": False,
@@ -371,10 +374,10 @@ class EMRService:
                 "available_patients": list(self.patient_records.keys())
             }
             return json.dumps(result, ensure_ascii=False, indent=2)
-        
+
         patient_record = self.patient_records[patient_id]
         medical_history = patient_record.get('medical_history', {})
-        
+
         result = {
             "success": True,
             "patient_id": patient_id,
@@ -382,9 +385,9 @@ class EMRService:
             "summary": self._summarize_medical_history(medical_history),
             "timestamp": datetime.now().isoformat()
         }
-        
+
         return json.dumps(result, ensure_ascii=False, indent=2)
-    
+
     @register_tool(
         name="get_treatment_plan",
         description="获取患者治疗计划",
@@ -415,7 +418,7 @@ class EMRService:
                 "success": False,
                 "error": "缺少必要参数: patient_id"
             }, ensure_ascii=False)
-        
+
         if patient_id not in self.patient_records:
             result = {
                 "success": False,
@@ -423,11 +426,11 @@ class EMRService:
                 "available_patients": list(self.patient_records.keys())
             }
             return json.dumps(result, ensure_ascii=False, indent=2)
-        
+
         patient_record = self.patient_records[patient_id]
         treatment_plan = patient_record.get('treatment_plan', {})
         assessment = patient_record.get('assessment', {})
-        
+
         result = {
             "success": True,
             "patient_id": patient_id,
@@ -436,9 +439,9 @@ class EMRService:
             "compliance_risk": self._assess_compliance_risk(treatment_plan),
             "timestamp": datetime.now().isoformat()
         }
-        
+
         return json.dumps(result, ensure_ascii=False, indent=2)
-    
+
     @register_tool(
         name="open_patient_record",
         description="根据患者姓名打开患者病历",
@@ -469,7 +472,7 @@ class EMRService:
                 "success": False,
                 "error": "缺少必要参数: patient_name"
             }, ensure_ascii=False)
-        
+
         # 在患者记录中查找匹配的患者
         matched_patients = []
         for patient_id, record in self.patient_records.items():
@@ -482,12 +485,12 @@ class EMRService:
                     "chief_complaint": record.get('current_visit', {}).get('chief_complaint'),
                     "primary_diagnosis": record.get('assessment', {}).get('primary_diagnosis')
                 })
-        
+
         if matched_patients:
             # 返回第一个匹配的患者记录
             patient_id = matched_patients[0]["patient_id"]
             patient_record = await self.get_patient_record({"patient_id": patient_id})
-            
+
             result = {
                 "success": True,
                 "patient_name": patient_name,
@@ -510,16 +513,16 @@ class EMRService:
                     for pid, record in self.patient_records.items()
                 ]
             }
-        
+
         return json.dumps(result, ensure_ascii=False, indent=2)
-    
+
     def _get_active_alerts(self, patient_record: Dict) -> List[str]:
         """获取活跃警报"""
         alerts = []
-        
+
         # 检查生命体征异常
         vital_signs = patient_record.get('current_visit', {}).get('vital_signs', {})
-        
+
         # 血压检查
         if vital_signs.get('blood_pressure'):
             bp = vital_signs['blood_pressure']
@@ -529,14 +532,14 @@ class EMRService:
                     systolic, diastolic = bp.split('/')
                     systolic_value = int(systolic.strip().split()[0])
                     diastolic_value = int(diastolic.strip().split()[0])
-                    
+
                     if systolic_value >= MEDICAL_THRESHOLDS["blood_pressure_high"]:
                         alerts.append(f"高血压警报 (收缩压: {systolic_value})")
                     if diastolic_value >= MEDICAL_THRESHOLDS["blood_pressure_diastolic_high"]:
                         alerts.append(f"高血压警报 (舒张压: {diastolic_value})")
             except (ValueError, IndexError):
                 logger.warning(f"无法解析血压值: {bp}")
-        
+
         # 心率检查
         if vital_signs.get('heart_rate'):
             hr = vital_signs['heart_rate']
@@ -546,10 +549,10 @@ class EMRService:
                     alerts.append(f"心动过速警报 (心率: {hr_value})")
             except (ValueError, IndexError):
                 logger.warning(f"无法解析心率值: {hr}")
-        
+
         # 检查实验室结果异常
         lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
-        
+
         # 白细胞检查
         if lab_results.get('cbc', {}).get('wbc'):
             wbc = lab_results['cbc']['wbc']
@@ -561,26 +564,26 @@ class EMRService:
                     alerts.append(f"白细胞降低警报 (WBC: {wbc_value})")
             except (ValueError, IndexError):
                 logger.warning(f"无法解析白细胞值: {wbc}")
-        
+
         return alerts
-    
+
     def _get_pending_tests(self, patient_record: Dict) -> List[str]:
         """获取待完成的检查"""
         pending_tests = []
         lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
-        
+
         # 检查是否有待报告的检查
         for test_name, test_result in lab_results.items():
             if test_result == "待报告" or "pending" in str(test_result).lower():
                 pending_tests.append(test_name)
-        
+
         return pending_tests
-    
+
     def _analyze_lab_trends(self, patient_record: Dict) -> Dict[str, Any]:
         """分析实验室趋势"""
         lab_results = patient_record.get('current_visit', {}).get('lab_results', {})
         trends = {}
-        
+
         # 简单的趋势分析逻辑 - 使用配置常量
         if lab_results.get('cbc', {}).get('wbc'):
             wbc = lab_results['cbc']['wbc']
@@ -595,7 +598,7 @@ class EMRService:
             except (ValueError, IndexError):
                 logger.warning(f"无法解析白细胞值: {wbc}")
                 trends['wbc'] = "无法解析"
-        
+
         if lab_results.get('crp'):
             crp = lab_results['crp']
             try:
@@ -607,38 +610,38 @@ class EMRService:
             except (ValueError, IndexError):
                 logger.warning(f"无法解析CRP值: {crp}")
                 trends['crp'] = "无法解析"
-        
+
         return trends
-    
+
     def _summarize_medical_history(self, medical_history: Dict) -> str:
         """总结病史信息"""
         summary_parts = []
-        
+
         chronic_conditions = medical_history.get('chronic_conditions', [])
         if chronic_conditions:
             summary_parts.append(f"慢性疾病: {', '.join(chronic_conditions)}")
-        
+
         allergies = medical_history.get('allergies', [])
         if allergies:
             summary_parts.append(f"过敏史: {', '.join(allergies)}")
-        
+
         surgeries = medical_history.get('surgeries', [])
         if surgeries:
             summary_parts.append(f"手术史: {', '.join(surgeries)}")
-        
+
         medications = medical_history.get('medications', [])
         if medications:
             summary_parts.append(f"长期用药: {', '.join(medications[:3])}")  # 只显示前3个
-        
+
         return "; ".join(summary_parts) if summary_parts else "无显著病史"
-    
+
     def _assess_compliance_risk(self, treatment_plan: Dict) -> str:
         """评估治疗依从性风险"""
         medications = treatment_plan.get('medications', [])
         procedures = treatment_plan.get('procedures', [])
-        
+
         complexity_score = len(medications) + len(procedures)
-        
+
         if complexity_score >= 5:
             return "高风险(复杂治疗方案)"
         elif complexity_score >= 3:
@@ -697,7 +700,7 @@ class UnifiedEMRService:
 
     def _create_app(self) -> FastAPI:
         """创建统一的FastAPI应用"""
-        
+
         @asynccontextmanager
         async def lifespan(app: FastAPI):
             # 启动逻辑 - 在 yield 之前执行
@@ -705,7 +708,7 @@ class UnifiedEMRService:
             print(f"🔧 已注册 {len(TOOL_REGISTRY)} 个工具:")
             for name in TOOL_REGISTRY.keys():
                 print(f"  - {name}")
-            
+
             yield  # 此处应用开始运行并处理请求
 
             # 关闭逻辑 - 在 yield 之后执行（可选）

@@ -4,10 +4,17 @@
   "age": 32,
   "gender": "male",
   "medical_history": {
-    "chronic_conditions": ["过敏性鼻炎"],
-    "allergies": ["尘螨", "花粉"],
+    "chronic_conditions": [
+      "过敏性鼻炎"
+    ],
+    "allergies": [
+      "尘螨",
+      "花粉"
+    ],
     "surgeries": [],
-    "medications": ["氯雷他定 10mg prn"],
+    "medications": [
+      "氯雷他定 10mg prn"
+    ],
     "family_history": {
       "father": "过敏性鼻炎",
       "mother": "健康"

@@ -18,7 +18,9 @@ except Exception as e:
     exit()
 
 
-async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat") -> str:
+async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat", 
+                   messages: list = None, tools: list = None, tool_choice: str = None,
+                   temperature: float = 0.7, max_tokens: int = 2048) -> str:
     """
     调用 LLM 的主函数
     
@@ -26,34 +28,104 @@ async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "de
         user_prompt: 用户输入的提示
         system_prompt: 系统提示（可选）
         model: 使用的模型名称，默认为 deepseek-chat
+        messages: 消息列表（如果提供，将忽略 user_prompt 和 system_prompt）
+        tools: 工具列表
+        tool_choice: 工具选择策略
+        temperature: 温度参数
+        max_tokens: 最大令牌数
     
     Returns:
         LLM 的响应文本
     """
     try:
         # 构建消息列表
-        messages = []
+        if messages is None:
+            messages = []
 
-        # 添加系统提示（如果有）
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
+            # 添加系统提示（如果有）
+            if system_prompt:
+                messages.append({"role": "system", "content": system_prompt})
 
-        # 添加用户提示
-        messages.append({"role": "user", "content": user_prompt})
+            # 添加用户提示
+            messages.append({"role": "user", "content": user_prompt})
+
+        # 构建调用参数
+        call_params = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens
+        }
+
+        # 添加工具参数（如果有）
+        if tools:
+            call_params["tools"] = tools
+        if tool_choice:
+            call_params["tool_choice"] = tool_choice
 
         # 调用 DeepSeek API
-        response = await deepseek_client.chat.completions.create(
-            model=model,
-            messages=messages,
-            temperature=0.7,
-            max_tokens=2048
-        )
+        response = await deepseek_client.chat.completions.create(**call_params)
 
         # 返回响应内容
         return response.choices[0].message.content
 
     except Exception as e:
         return f"调用 LLM 时出错: {str(e)}"
+
+
+async def call_llm_with_response(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat", 
+                                messages: list = None, tools: list = None, tool_choice: str = None,
+                                temperature: float = 0.7, max_tokens: int = 2048):
+    """
+    调用 LLM 并返回完整响应对象
+    
+    Args:
+        user_prompt: 用户输入的提示
+        system_prompt: 系统提示（可选）
+        model: 使用的模型名称，默认为 deepseek-chat
+        messages: 消息列表（如果提供，将忽略 user_prompt 和 system_prompt）
+        tools: 工具列表
+        tool_choice: 工具选择策略
+        temperature: 温度参数
+        max_tokens: 最大令牌数
+    
+    Returns:
+        完整的响应对象
+    """
+    try:
+        # 构建消息列表
+        if messages is None:
+            messages = []
+
+            # 添加系统提示（如果有）
+            if system_prompt:
+                messages.append({"role": "system", "content": system_prompt})
+
+            # 添加用户提示
+            messages.append({"role": "user", "content": user_prompt})
+
+        # 构建调用参数
+        call_params = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens
+        }
+
+        # 添加工具参数（如果有）
+        if tools:
+            call_params["tools"] = tools
+        if tool_choice:
+            call_params["tool_choice"] = tool_choice
+
+        # 调用 DeepSeek API
+        response = await deepseek_client.chat.completions.create(**call_params)
+
+        # 返回完整响应
+        return response
+
+    except Exception as e:
+        raise Exception(f"调用 LLM 时出错: {str(e)}")
 
 
 def call_llm_sync(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat") -> str:

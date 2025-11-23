@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from src.core.config import config
 from src.utils.helpers import *
-from openai import AsyncOpenAI
+from src.agents.llm_instance import call_llm_with_response
 
 logger = logging.getLogger(__name__)
 
@@ -191,11 +191,12 @@ class ReasoningChain:
             reasoning_chain.add_step("LLM分析", "使用DeepSeek分析用户查询并决定工具调用")
 
             try:
-                response = await self.deepseek_client.chat.completions.create(
+                response = await call_llm_with_response(
+                    user_prompt=user_query,
                     model=config.AGENT_MODEL,
                     messages=[{"role": "user", "content": user_query}],
                     tools=http_tools,
-                    tool_choice="auto",
+                    tool_choice="auto"
                 )
             except Exception as e:
                 logger.error(f"❌ 调用 DeepSeek API 失败: {e}")
@@ -248,9 +249,9 @@ class ReasoningChain:
                 # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
                 logger.info("🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
                 try:
-                    final_response = await self.deepseek_client.chat.completions.create(
+                    final_response = await call_llm_with_response(
                         model=config.AGENT_MODEL,
-                        messages=messages_for_final_response,
+                        messages=messages_for_final_response
                     )
                     final_answer = final_response.choices[0].message.content
 
@@ -310,9 +311,9 @@ class ReasoningChain:
             只返回JSON格式，不要其他内容。
             """
 
-            decomposition_response = await self.deepseek_client.chat.completions.create(
+            decomposition_response = await call_llm_with_response(
+                user_prompt=decomposition_prompt,
                 model=config.AGENT_MODEL,
-                messages=[{"role": "user", "content": decomposition_prompt}],
                 temperature=0.1
             )
 
@@ -390,9 +391,9 @@ class ReasoningChain:
                     """
 
                     try:
-                        reasoning_response = await self.deepseek_client.chat.completions.create(
-                            model=config.AGENT_MODEL,
-                            messages=[{"role": "user", "content": reasoning_prompt}]
+                        reasoning_response = await call_llm_with_response(
+                            user_prompt=reasoning_prompt,
+                            model=config.AGENT_MODEL
                         )
 
                         task_result["result"] = {
@@ -427,12 +428,10 @@ class ReasoningChain:
             使用SOAP-EB框架组织你的回答。
             """
 
-            integration_response = await self.deepseek_client.chat.completions.create(
+            integration_response = await call_llm_with_response(
+                user_prompt=integration_prompt,
                 model=config.AGENT_MODEL,
-                messages=[
-                    {"role": "system", "content": "你是一个临床推理专家，能够整合多个任务结果进行综合诊断。"},
-                    {"role": "user", "content": integration_prompt}
-                ]
+                system_prompt="你是一个临床推理专家，能够整合多个任务结果进行综合诊断。"
             )
 
             final_response = integration_response.choices[0].message.content
@@ -487,12 +486,10 @@ class ReasoningChain:
             """
 
             # 使用 DeepSeek 进行思维链推理
-            thinking_response = await self.deepseek_client.chat.completions.create(
+            thinking_response = await call_llm_with_response(
+                user_prompt=thinking_prompt,
                 model=config.AGENT_MODEL,
-                messages=[
-                    {"role": "system", "content": "你是一个专业的临床医生，能够进行准确的临床推理和诊断。"},
-                    {"role": "user", "content": thinking_prompt}
-                ]
+                system_prompt="你是一个专业的临床医生，能够进行准确的临床推理和诊断。"
             )
 
             thinking_content = thinking_response.choices[0].message.content
@@ -513,12 +510,10 @@ class ReasoningChain:
             3. 临床建议
             """
 
-            final_response = await self.deepseek_client.chat.completions.create(
+            final_response = await call_llm_with_response(
+                user_prompt=final_prompt,
                 model=config.AGENT_MODEL,
-                messages=[
-                    {"role": "system", "content": "你是一个专业的临床医生，能够提供准确的诊断和建议。"},
-                    {"role": "user", "content": final_prompt}
-                ]
+                system_prompt="你是一个专业的临床医生，能够提供准确的诊断和建议。"
             )
 
             final_answer = final_response.choices[0].message.content

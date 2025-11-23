@@ -25,10 +25,9 @@ logger = logging.getLogger(__name__)
 class ReasoningChain:
     """推理链管理"""
 
-    def __init__(self, deepseek_client=None, emr_client=None):
+    def __init__(self, emr_client=None):
         self.steps = []
         self.current_step = 0
-        self.deepseek_client = deepseek_client
         self.emr_client = emr_client
 
         # 简单指令映射
@@ -121,7 +120,7 @@ class ReasoningChain:
         session_id = strategy_data.get("session_id", "default")
 
         # 创建推理链来统一管理步骤
-        reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
+        reasoning_chain = ReasoningChain(self.emr_client)
         reasoning_chain.add_step("策略分析", f"确定处理策略: {strategy}")
 
         if strategy == "simple_command":

@@ -12,8 +12,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from openai import AsyncOpenAI
 
+from src.agents.emr_client import EMRHTTPClient
 from src.core.config import config
-from src.services.emr.emr_service import get_emr_service
 from src.utils.helpers import *
 from src.utils.optimizations import (
     time_operation
@@ -263,7 +263,22 @@ class ReasoningChain:
 
                 except Exception as e:
                     logger.error(f"❌ 生成最终答案时调用 DeepSeek API 失败: {e}")
-                    return {"success": False, "error": f"生成最终答案失败: {e}"}
+                    # 如果生成最终答案失败，返回工具调用的原始结果
+                    tool_results = []
+                    for msg in messages_for_final_response:
+                        if isinstance(msg, dict) and msg.get("role") == "tool":
+                            tool_results.append(msg["content"])
+                        elif hasattr(msg, 'role') and msg.role == "tool":
+                            tool_results.append(msg.content)
+
+                    return {
+                        "success": True,
+                        "response": f"工具调用完成，但生成最终答案时遇到问题。工具返回结果：{json.dumps(tool_results, ensure_ascii=False, indent=2)}",
+                        "tools_used": [tc.function.name for tc in tool_calls],
+                        "raw_tool_results": tool_results,
+                        "session_id": session_id,
+                        "mode": "emr_api"
+                    }
 
             else:
                 # 没有工具调用，直接返回 DeepSeek 的回答
@@ -537,6 +552,7 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
+
 class ClinicalAgent:
     """
     统一的临床智能体
@@ -557,9 +573,11 @@ class ClinicalAgent:
         # 初始化全局 DeepSeek 客户端
         self.deepseek_client = self._initialize_deepseek_client()
 
-        # 初始化统一工具管理器
-        self.tool_manager = ToolManager(self.llm, self.deepseek_client)
-        self.emr_service = get_emr_service()
+        # 初始化EMR客户端
+        self.emr_client = EMRHTTPClient(base_url="http://localhost:8001")
+
+        # 初始化推理链管理器
+        self.reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
 
         logger.info("临床智能体初始化完成")
 
@@ -596,13 +614,13 @@ class ClinicalAgent:
 
         try:
             # 1. 分析用户查询，决定处理策略
-            strategy_data = self.tool_manager.analyze_user_query_for_strategy(message, session_id)
+            strategy_data = self.reasoning_chain.analyze_user_query_for_strategy(message, session_id)
 
             # 2. 添加用户查询到策略数据
             strategy_data["user_query"] = message
 
             # 3. 执行相应的策略
-            result = await self.tool_manager.execute_strategy(strategy_data)
+            result = await self.reasoning_chain.execute_strategy(strategy_data)
 
             # 4. 添加时间戳和会话信息
             result["timestamp"] = self._get_timestamp()
@@ -692,3 +710,56 @@ class ClinicalAgent:
 
 # 全局智能体实例
 agent_instance = ClinicalAgent()
+
+
+if __name__ == '__main__':
+    async def quick_test():
+        """快速测试临床代理功能"""
+        print("🚀 快速测试临床代理...")
+
+        try:
+            # 初始化临床代理
+            agent = ClinicalAgent()
+            print("✅ 临床代理初始化成功")
+
+            # 测试简单指令
+            print("\n🧪 测试简单指令...")
+            result1 = await agent.chat("清除记忆", "test_session")
+            print(f"   清除记忆: {result1.get('success', False)} - {result1.get('response', '')}")
+
+            # 测试工具调用
+            print("\n🧪 测试工具调用...")
+            result2 = await agent.chat("打开曾丽的病历", "test_session")
+            print(f"   打开病历: {result2.get('success', False)} - 模式: {result2.get('mode', 'unknown')}")
+            if result2.get('tools_used'):
+                print(f"   使用工具: {result2.get('tools_used')}")
+
+            # 测试复杂临床查询
+            print("\n🧪 测试复杂临床查询...")
+            result3 = await agent.chat(
+                "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查", "test_session")
+            print(f"   复杂查询: {result3.get('success', False)} - 模式: {result3.get('mode', 'unknown')}")
+            print(f"   响应长度: {len(result3.get('response', ''))}")
+
+            # 测试标准推理
+            print("\n🧪 测试标准推理...")
+            result4 = await agent.chat("头痛应该怎么办", "test_session")
+            print(f"   标准推理: {result4.get('success', False)} - 模式: {result4.get('mode', 'unknown')}")
+            print(f"   响应长度: {len(result4.get('response', ''))}")
+
+            print(f"\n🎉 快速测试完成!")
+
+            # 生成测试摘要
+            print(f"\n📊 测试摘要:")
+            tests = [result1, result2, result3, result4]
+            success_count = sum(1 for r in tests if r.get('success', False))
+            print(f"   总测试数: {len(tests)}")
+            print(f"   成功数: {success_count}")
+            print(f"   成功率: {success_count / len(tests) * 100:.1f}%")
+
+        except Exception as e:
+            print(f"❌ 测试失败: {e}")
+            import traceback
+
+            traceback.print_exc()
+    quick_test()

@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import sys
+from calendar import IllegalMonthError
 from typing import Any
 
 # 添加项目根目录到 Python 路径
@@ -538,46 +539,6 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
-
-# 模拟客户端类用于测试
-class MockDeepSeekClient:
-    """模拟 DeepSeek 客户端用于测试"""
-
-    class Chat:
-        def __init__(self):
-            self.completions = self
-
-        async def create(self, model=None, messages=None, tools=None, tool_choice=None, temperature=None):
-            # 模拟响应
-            class MockMessage:
-                def __init__(self, content):
-                    self.content = content
-                    self.tool_calls = None
-
-            class MockChoice:
-                def __init__(self, content):
-                    self.message = MockMessage(content)
-
-            class MockResponse:
-                def __init__(self, content):
-                    self.choices = [MockChoice(content)]
-
-            user_message = messages[0]["content"] if messages else ""
-
-            # 根据用户查询返回不同的模拟响应
-            if "简单" in user_message or "清除" in user_message:
-                return MockResponse("这是一个简单的测试响应")
-            elif "复杂" in user_message or "多个" in user_message:
-                return MockResponse("这是一个复杂的测试响应")
-            elif "工具" in user_message or "患者" in user_message:
-                return MockResponse("这是一个工具调用的测试响应")
-            else:
-                return MockResponse("这是一个标准临床推理的测试响应")
-
-    def __init__(self):
-        self.chat = self.Chat()
-
-
 class MockEMRClient:
     """模拟 EMR 客户端用于测试"""
 
@@ -636,7 +597,7 @@ async def test_reasoning_chain():
     print("🧪 开始测试 ReasoningChain...")
 
     # 创建模拟客户端
-    mock_deepseek = MockDeepSeekClient()
+    deepseek_client = ??? //todo: 增加真正的deepseek llm 解析。
     mock_emr = MockEMRClient()
 
     # 创建推理链实例

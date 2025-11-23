@@ -130,40 +130,7 @@ class ReasoningChain:
         from datetime import datetime
         return datetime.now().isoformat()
 
-
-class ToolManager:
-    """工具管理器"""
-
-    def __init__(self, llm, deepseek_client):
-        self.llm = llm
-        self.deepseek_client = deepseek_client
-        self.emr_client = EMRHTTPClient()
-
-        # 简单指令映射
-        self.simple_commands = {
-            "清除记忆": "clear_memory",
-            "重置会话": "clear_memory",
-            "查看患者信息": "get_patient_info",
-            "查看推理链": "get_reasoning_chain"
-        }
-
-        # 工具调用关键词
-        self.tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录"]
-
-        # 递归分析关键词
-        self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
-
-    async def get_available_tools(self) -> List[Dict[str, Any]]:
-        """获取可用的工具列表"""
-        try:
-            tools = await self.emr_client.get_available_tools()
-            logger.info(f"✅ 获取到 {len(tools)} 个可用工具")
-            return tools
-        except Exception as e:
-            logger.error(f"❌ 获取工具列表失败: {e}")
-            return []
-
-    def analyze_user_query(self, message: str, session_id: str) -> Dict[str, Any]:
+    def analyze_user_query_for_strategy(self, message: str, session_id: str) -> Dict[str, Any]:
         """分析用户查询，决定处理策略"""
         message_lower = message.lower().strip()
 
@@ -213,41 +180,59 @@ class ToolManager:
         user_query = strategy_data.get("user_query")
         session_id = strategy_data.get("session_id", "default")
 
+        # 创建推理链来统一管理步骤
+        reasoning_chain = ReasoningChain()
+        reasoning_chain.add_step("策略分析", f"确定处理策略: {strategy}")
+
         if strategy == "simple_command":
+            reasoning_chain.add_step("执行指令", f"执行简单指令: {strategy_data.get('instruction')}")
             return {
                 "success": True,
                 "response": f"执行指令: {strategy_data.get('instruction')}",
                 "session_id": session_id,
-                "mode": "command"
+                "mode": "command",
+                "reasoning_chain": reasoning_chain.get_current_chain()
             }
 
         elif strategy == "tool_call":
-            return await self.call_tool_with_llm(user_query, session_id)
+            reasoning_chain.add_step("工具调用", "启动工具调用流程")
+            return await self.call_tool_with_llm(user_query, session_id, reasoning_chain)
 
         elif strategy == "recursive_analysis":
-            return await self.handle_recursive_analysis(user_query, session_id)
+            reasoning_chain.add_step("递归分析", "启动递归分析流程")
+            return await self.handle_recursive_analysis(user_query, session_id, reasoning_chain)
 
         elif strategy == "standard":
-            return await self.handle_standard_reasoning(user_query, session_id)
+            reasoning_chain.add_step("标准推理", "启动标准临床推理流程")
+            return await self.handle_standard_reasoning(user_query, session_id, reasoning_chain)
 
         else:
+            reasoning_chain.add_step("错误处理", f"未知策略: {strategy}")
             return {
                 "success": False,
-                "error": f"未知策略: {strategy}"
+                "error": f"未知策略: {strategy}",
+                "reasoning_chain": reasoning_chain.get_current_chain()
             }
 
-    async def call_tool_with_llm(self, user_query: str, session_id: str = "default") -> Dict[str, Any]:
-        """使用LLM调用工具处理用户查询"""
+    async def call_tool_with_llm(self, user_query: str, session_id: str = "default",
+                                 reasoning_chain: ReasoningChain = None) -> Dict[str, Any]:
+        """使用LLM调用工具处理用户查询，使用ReasoningChain维护步骤"""
+        if reasoning_chain is None:
+            reasoning_chain = ReasoningChain()
+
         try:
             # 步骤 A: 从 EMR API 获取可用工具
             logger.info("🔍 正在从 EMR API 获取可用工具...")
-            emr_tools = await self.get_available_tools()
+            reasoning_chain.add_step("工具发现", "从EMR API获取可用工具列表")
 
+            emr_tools = await self.get_available_tools()
             if not emr_tools:
                 logger.warning("❌ EMR API 没有提供任何工具。")
+                reasoning_chain.add_step("工具发现失败", "EMR API没有提供任何工具")
                 return {"success": False, "error": "EMR API 没有提供任何工具"}
 
             logger.info(f"✅ 发现 {len(emr_tools)} 个工具: {[t['name'] for t in emr_tools]}")
+            reasoning_chain.add_step("工具发现成功", f"发现 {len(emr_tools)} 个可用工具")
 
             # 将 EMR API 工具转换为 DeepSeek 函数调用格式
             http_tools = []
@@ -264,6 +249,8 @@ class ToolManager:
 
             # 步骤 B: 让 DeepSeek 决定调用哪些工具
             logger.info(f"🤖 正在向 DeepSeek 发送查询: \"{user_query}\"")
+            reasoning_chain.add_step("LLM分析", "使用DeepSeek分析用户查询并决定工具调用")
+
             try:
                 response = await self.deepseek_client.chat.completions.create(
                     model=config.AGENT_MODEL,
@@ -273,10 +260,13 @@ class ToolManager:
                 )
             except Exception as e:
                 logger.error(f"❌ 调用 DeepSeek API 失败: {e}")
+                reasoning_chain.add_step("LLM调用失败", f"DeepSeek API调用失败: {e}")
                 return {"success": False, "error": f"DeepSeek API 调用失败: {e}"}
 
+            # 使用ReasoningChain维护步骤，代替response_message
             response_message = response.choices[0].message
             tool_calls = response_message.tool_calls
+            reasoning_chain.add_step("LLM分析完成", f"DeepSeek决定调用 {len(tool_calls) if tool_calls else 0} 个工具")
 
             # 步骤 C: 执行工具调用
             if tool_calls:
@@ -359,20 +349,24 @@ class ToolManager:
         """处理递归分析任务"""
         logger.info(f"🔄 启动递归分析: {message[:50]}...")
 
+        // todo: 使用
+        reasonchain
+        来维护步骤，代替tasksF
+
         try:
             # 第一步：任务拆解
             decomposition_prompt = f"""
             请将以下临床查询拆解为具体的执行步骤：
-            
+
             查询：{message}
-            
+
             请返回一个JSON数组，每个元素包含：
             - task_id: 任务标识
             - description: 任务描述
             - tool_required: 是否需要调用工具
             - tool_name: 如果需要工具，指定工具名称
             - tool_parameters: 工具参数
-            
+
             只返回JSON格式，不要其他内容。
             """
 
@@ -448,10 +442,10 @@ class ToolManager:
                     # 使用LLM进行推理
                     reasoning_prompt = f"""
                     执行临床推理任务：
-                    
+
                     任务描述：{task.get('description')}
                     原始查询：{message}
-                    
+
                     请提供专业的临床推理结果。
                     """
 
@@ -478,18 +472,18 @@ class ToolManager:
             # 第三步：结果整合
             integration_prompt = f"""
             基于以下任务执行结果，进行综合临床分析：
-            
+
             原始查询：{message}
-            
+
             任务执行结果：
             {json.dumps(execution_results, ensure_ascii=False, indent=2)}
-            
+
             请提供：
             1. 综合诊断评估
             2. 基于证据的治疗建议
             3. 风险评估和随访计划
             4. 患者教育要点
-            
+
             使用SOAP-EB框架组织你的回答。
             """
 
@@ -520,6 +514,11 @@ class ToolManager:
                 "session_id": session_id
             }
 
+    // todo: 这是reason
+    chain的一部分，在reson
+    chain
+    中维护步骤。按步骤执行。
+
     async def handle_standard_reasoning(self, message: str, session_id: str) -> Dict[str, Any]:
         """处理标准临床推理"""
         logger.info(f"🧠 使用标准临床推理: {message[:50]}...")
@@ -527,24 +526,24 @@ class ToolManager:
         try:
             # 创建推理链
             reasoning_chain = ReasoningChain()
-            
+
             # 第一步：问题分析
             reasoning_chain.add_step("问题分析", f"分析用户查询: {message}")
-            
+
             # 第二步：临床思维链推理
             thinking_prompt = f"""
             <think>
             请对以下临床问题进行思维链推理：
-            
+
             问题：{message}
-            
+
             请按照以下步骤进行推理：
             1. 识别关键症状和体征
             2. 分析可能的病理生理机制
             3. 考虑鉴别诊断
             4. 评估风险因素
             5. 制定初步诊断和治疗计划
-            
+
             请详细描述你的推理过程。
             </think>
             """
@@ -564,12 +563,12 @@ class ToolManager:
             # 第三步：生成最终答案
             final_prompt = f"""
             基于以下思维链推理，请给出直接的问题答案和依据：
-            
+
             原始问题：{message}
-            
+
             思维链推理：
             {thinking_content}
-            
+
             请提供：
             1. 直接的问题答案
             2. 推理依据
@@ -602,6 +601,39 @@ class ToolManager:
                 "error": f"标准临床推理失败: {e}",
                 "session_id": session_id
             }
+
+
+class ToolManager:
+    """工具管理器"""
+
+    def __init__(self, llm, deepseek_client):
+        self.llm = llm
+        self.deepseek_client = deepseek_client
+        self.emr_client = EMRHTTPClient()
+
+        # 简单指令映射
+        self.simple_commands = {
+            "清除记忆": "clear_memory",
+            "重置会话": "clear_memory",
+            "查看患者信息": "get_patient_info",
+            "查看推理链": "get_reasoning_chain"
+        }
+
+        # 工具调用关键词
+        self.tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录"]
+
+        # 递归分析关键词
+        self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
+
+    async def get_available_tools(self) -> List[Dict[str, Any]]:
+        """获取可用的工具列表"""
+        try:
+            tools = await self.emr_client.get_available_tools()
+            logger.info(f"✅ 获取到 {len(tools)} 个可用工具")
+            return tools
+        except Exception as e:
+            logger.error(f"❌ 获取工具列表失败: {e}")
+            return []
 
     async def close(self):
         """关闭连接"""
@@ -667,7 +699,7 @@ class ClinicalAgent:
 
         try:
             # 1. 分析用户查询，决定处理策略
-            strategy_data = self.tool_manager.analyze_user_query(message, session_id)
+            strategy_data = self.tool_manager.analyze_user_query_for_strategy(message, session_id)
 
             # 2. 添加用户查询到策略数据
             strategy_data["user_query"] = message

@@ -1,3 +1,10 @@
+import aiohttp
+import logging
+from typing import Dict, Any, List
+
+# 配置日志记录器
+logger = logging.getLogger(__name__)
+
 class EMRHTTPClient:
     """EMR HTTP API 客户端类"""
 
@@ -44,10 +51,22 @@ class EMRHTTPClient:
 
     async def call_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """调用工具"""
-        return await self.call_api("/mcp/call_tool", method="POST", data={
+        import json
+        result = await self.call_api("/mcp/call_tool", method="POST", data={
             "tool_name": tool_name,
             "arguments": arguments
         })
+        
+        # EMR 服务返回的 result 字段是 JSON 字符串，需要额外解析
+        if result.get("success") and "result" in result:
+            try:
+                # 解析 result 字段中的 JSON 字符串
+                parsed_result = json.loads(result["result"])
+                return parsed_result
+            except (json.JSONDecodeError, TypeError):
+                # 如果解析失败，返回原始结果
+                return result
+        return result
 
     async def get_patient_record(self, patient_id: str) -> Dict[str, Any]:
         """获取患者记录"""

@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from src.core.config import config
 from src.utils.helpers import *
-from src.agents.llm_instance import call_llm_with_response
+from src.agents.llm_instance import call_llm_with_response, deepseek_client
 
 logger = logging.getLogger(__name__)
 
@@ -588,55 +588,13 @@ class MockEMRClient:
         }
 
 
-class MockDeepSeekClient:
-    """模拟 DeepSeek 客户端用于测试"""
-    
-    def __init__(self):
-        self.chat = type('MockChat', (), {
-            'completions': type('MockCompletions', (), {
-                'create': self._mock_create
-            })()
-        })()
-    
-    async def _mock_create(self, **kwargs):
-        """模拟聊天完成创建方法"""
-        # 模拟工具调用场景
-        if kwargs.get('tools'):
-            # 如果有工具，模拟工具调用
-            return type('MockResponse', (), {
-                'choices': [type('MockChoice', (), {
-                    'message': type('MockMessage', (), {
-                        'content': None,
-                        'tool_calls': [
-                            type('MockToolCall', (), {
-                                'id': 'call_123',
-                                'function': type('MockFunction', (), {
-                                    'name': 'get_patient_info',
-                                    'arguments': '{"patient_id": "patient_001"}'
-                                })()
-                            })()
-                        ]
-                    })()
-                })()]
-            })()
-        else:
-            # 如果没有工具，直接返回内容
-            return type('MockResponse', (), {
-                'choices': [type('MockChoice', (), {
-                    'message': type('MockMessage', (), {
-                        'content': '这是模拟的 DeepSeek 响应内容，基于用户查询提供临床建议。',
-                        'tool_calls': None
-                    })()
-                })()]
-            })()
-
 
 async def test_reasoning_chain():
     """测试推理链功能"""
     print("🧪 开始测试 ReasoningChain...")
 
     # 创建模拟客户端
-    mock_deepseek = MockDeepSeekClient()
+    mock_deepseek = deepseek_client
     mock_emr = MockEMRClient()
 
     # 创建推理链实例
@@ -752,7 +710,8 @@ async def test_reasoning_chain():
                 print(f"   响应模式: {execution_result.get('mode', 'unknown')}")
             else:
                 print(f"   ❌ 策略执行失败: {execution_result.get('error', '未知错误')}")
-                
+
+
             execution_results.append({
                 "test_name": test_case["name"],
                 "success": execution_success,

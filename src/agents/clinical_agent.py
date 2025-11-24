@@ -81,7 +81,7 @@ class ClinicalAgent:
         try:
             # 获取当前会话的历史上下文
             session_history = self.get_session_history(session_id)
-            
+
             # 构建上下文信息
             context_messages = []
             if session_history:
@@ -100,8 +100,8 @@ class ClinicalAgent:
 
             # 使用临床推理引擎处理对话，传递上下文
             result = await self.reasoning_engine.execute_clinical_dialogue(
-                message, 
-                session_id, 
+                message,
+                session_id,
                 context_messages
             )
 

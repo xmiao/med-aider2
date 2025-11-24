@@ -83,11 +83,12 @@ class ReasoningChain:
         # 2. 检查是否需要工具调用（优先于递归分析）
         # 工具调用关键词：包含患者姓名、打开、查看等操作
         is_tool_call = (
-            any(keyword in message_lower for keyword in self.tool_keywords) or
-            # 检查是否包含患者姓名模式（中文姓名通常2-3个字符）
-            (len(message.strip()) <= 10 and any(char in message for char in ['打开', '查看', '搜索'])) or
-            # 检查是否直接是患者姓名
-            (len(message.strip()) <= 5 and not any(keyword in message_lower for keyword in ['症状', '诊断', '治疗', '检查']))
+                any(keyword in message_lower for keyword in self.tool_keywords) or
+                # 检查是否包含患者姓名模式（中文姓名通常2-3个字符）
+                (len(message.strip()) <= 10 and any(char in message for char in ['打开', '查看', '搜索'])) or
+                # 检查是否直接是患者姓名
+                (len(message.strip()) <= 5 and not any(
+                    keyword in message_lower for keyword in ['症状', '诊断', '治疗', '检查']))
         )
 
         if is_tool_call:
@@ -171,7 +172,7 @@ class ReasoningChain:
             }
 
     async def call_tool_with_llm(self, user_query: str, session_id: str = "default",
-                                 reasoning_chain: Optional['ReasoningChain'] = None, 
+                                 reasoning_chain: Optional['ReasoningChain'] = None,
                                  context_messages: List[Dict] = None) -> Dict[str, Any]:
         try:
             # 步骤 A: 从 EMR API 获取可用工具
@@ -318,7 +319,7 @@ class ReasoningChain:
             return {"success": False, "error": f"工具调用智能体执行失败: {e}"}
 
     async def handle_recursive_analysis(self, message: str, session_id: str,
-                                        reasoning_chain: Optional['ReasoningChain'] = None, 
+                                        reasoning_chain: Optional['ReasoningChain'] = None,
                                         context_messages: List[Dict] = None) -> Dict[str, Any]:
         """处理递归分析任务"""
         logger.info(f"🔄 启动递归分析: {message}...")
@@ -429,7 +430,7 @@ class ReasoningChain:
                         # 检查工具是否可用
                         available_tools = await self.emr_client.get_available_tools()
                         tool_names = [tool["name"] for tool in available_tools]
-                        
+
                         if tool_name not in tool_names:
                             # 工具不存在，使用LLM推理
                             reasoning_prompt = f"""
@@ -537,7 +538,7 @@ class ReasoningChain:
             }
 
     async def handle_standard_reasoning(self, message: str, session_id: str,
-                                        reasoning_chain: Optional['ReasoningChain'] = None, 
+                                        reasoning_chain: Optional['ReasoningChain'] = None,
                                         context_messages: List[Dict] = None) -> Dict[str, Any]:
         """处理标准临床推理"""
         logger.info(f"🧠 使用标准临床推理: {message[:50]}...")
@@ -624,7 +625,8 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
-    async def execute_clinical_dialogue(self, message: str, session_id: str = "default", context_messages: List[Dict] = None) -> Dict[str, Any]:
+    async def execute_clinical_dialogue(self, message: str, session_id: str = "default",
+                                        context_messages: List[Dict] = None) -> Dict[str, Any]:
         """执行临床对话处理"""
         logger.info(f"💬 执行临床对话: {message[:50]}...")
 

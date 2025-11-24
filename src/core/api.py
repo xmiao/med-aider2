@@ -26,6 +26,7 @@ from src.core.config import config
 logger = logging.getLogger(__name__)
 enhanced_agent_instance = ClinicalAgent()
 
+
 # ==================== 请求/响应模型定义 ====================
 
 class ChatRequest(BaseModel):
@@ -224,36 +225,36 @@ async def stream_chat_with_agent(request: ChatRequest):
         try:
             # 发送开始事件
             yield f"data: {json.dumps({'type': 'start', 'session_id': request.session_id})}\n\n"
-            
+
             # 使用智能体进行对话
             result = await enhanced_agent_instance.chat(
                 message=request.message,
                 session_id=request.session_id
             )
-            
+
             if result["success"]:
                 # 发送推理过程事件
                 if result.get("reasoning_chain"):
                     yield f"data: {json.dumps({'type': 'reasoning_start', 'steps': len(result['reasoning_chain'])})}\n\n"
-                    
+
                     for step in result["reasoning_chain"]:
                         yield f"data: {json.dumps({'type': 'reasoning_step', 'step': step['step'], 'content': step['content']})}\n\n"
                         await asyncio.sleep(0.1)
-                    
+
                     yield f"data: {json.dumps({'type': 'reasoning_end'})}\n\n"
-                
+
                 # 发送响应内容
                 response_text = result["response"]
-                
+
                 # 如果响应包含思考过程标记，进行分离
                 if "<think>" in response_text and "</think>" in response_text:
                     think_start = response_text.find("<think>")
                     think_end = response_text.find("</think>")
-                    
+
                     if think_start != -1 and think_end != -1:
                         thinking_process = response_text[think_start + len("<think>"):think_end].strip()
                         final_answer = response_text[think_end + len("</think>"):].strip()
-                        
+
                         # 发送思考过程
                         yield f"data: {json.dumps({'type': 'thinking_start'})}\n\n"
                         for line in thinking_process.split('\n'):
@@ -261,7 +262,7 @@ async def stream_chat_with_agent(request: ChatRequest):
                                 yield f"data: {json.dumps({'type': 'thinking_line', 'content': line})}\n\n"
                                 await asyncio.sleep(0.05)
                         yield f"data: {json.dumps({'type': 'thinking_end'})}\n\n"
-                        
+
                         # 发送最终答案
                         yield f"data: {json.dumps({'type': 'response_start'})}\n\n"
                         for line in final_answer.split('\n'):
@@ -282,7 +283,7 @@ async def stream_chat_with_agent(request: ChatRequest):
                         if line.strip():
                             yield f"data: {json.dumps({'type': 'response_line', 'content': line})}\n\n"
                             await asyncio.sleep(0.05)
-                
+
                 # 发送统计信息
                 yield f"data: {json.dumps({'type': 'stats', 'content': f'响应长度: {len(response_text)} 字符'})}\n\n"
                 yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"

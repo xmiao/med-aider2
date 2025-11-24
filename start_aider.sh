@@ -29,4 +29,4 @@ source $VENV_PATH/bin/activate
 # 设置端口
 PORT=8000
 
-uvicorn src.core.api:app --port 8000 --reload
+uvicorn src.core.aider2_service:app --port 8000 --reload

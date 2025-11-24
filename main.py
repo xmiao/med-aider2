@@ -7,7 +7,7 @@ import os
 # 添加src目录到Python路径
 sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
 
-from src.core.api import app
+from src.core.aider_console import app
 from src.core.config import config
 
 

@@ -1,25 +1,15 @@
 #!/bin/bash
 
-# Med-Aider2 统一启动脚本
+# EMR 启动脚本
 
 echo "=========================================="
-echo "Med-Aider2 智能体系统启动"
+echo "EMR 智能体系统启动"
 echo "=========================================="
 
 # 检查Python环境
 if ! command -v python3 &> /dev/null; then
     echo "错误: 未找到Python3，请先安装Python3"
     exit 1
-fi
-
-# 智能选择虚拟环境
-if [ -d ".venv" ]; then
-    echo "使用 .venv 虚拟环境..."
-    VENV_PATH=".venv"
-else
-    echo "创建虚拟环境..."
-    python3 -m venv .venv
-    VENV_PATH=".venv"
 fi
 
 # 激活虚拟环境
@@ -97,23 +87,14 @@ UNIFIED_PORT=8000
 EMR_PORT=8001
 
 # 检查并释放端口
-kill_port_process $UNIFIED_PORT "统一服务"
+#kill_port_process $UNIFIED_PORT "统一服务"
 kill_port_process $EMR_PORT "EMR服务"
-
-echo ""
-echo "=========================================="
-echo "启动 Med-Aider2 服务..."
-echo "=========================================="
-
-echo "启动 Med-Aider2 统一服务 (端口: $UNIFIED_PORT)..."
-echo ""
-
 
 echo "=========================================="
 echo "启动 EMR 统一服务..."
 echo "=========================================="
 export PORT=$EMR_PORT
-python emr_sys/start_service.py &
+python emr_sys/emr_service.py &
 
 # 等待服务启动
 echo "等待EMR服务启动..."
@@ -133,7 +114,6 @@ echo "系统启动完成!"
 echo "=========================================="
 echo ""
 
-echo "✅ Med-Aider2 统一服务: http://localhost:$UNIFIED_PORT"
 echo "✅ EMR 独立服务: http://localhost:$EMR_PORT"
 echo ""
 echo "测试CLI:"

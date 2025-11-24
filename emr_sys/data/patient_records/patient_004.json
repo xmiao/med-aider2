@@ -1,0 +1,113 @@
+{
+  "patient_id": "P004",
+  "name": "佘旖成",
+  "age": 68,
+  "gender": "female",
+  "medical_history": {
+    "clinical_note": [
+      "咽喉及头颈部肿瘤",
+      "严重危害发音、吞咽及呼吸功能，其解剖结构复杂，肿瘤类型多样，治疗极具挑战性。复旦大学附属眼耳鼻喉科医院头颈外科团队长期致力于喉癌、下咽癌、口咽癌等头颈部肿瘤的诊治工作，迎合“十四五”发展契机，我们将系列推出头颈部肿瘤医学科普、精选论文、典藏病例、诊疗前沿、手术精讲等相关内容，与头颈外科同道分享交流，携手共进！",
+      "典藏病例系列",
+      "本年度典藏病例系列将总结近一年来我们在喉癌、下咽癌、咽旁间隙肿瘤等头颈外科具有一定讨论价值的典型病例，分享诊疗经过，共同探讨提高。"
+    ],
+    "chronic_conditions": [
+      "冠心病",
+      "高血压",
+      "骨质疏松"
+    ],
+    "allergies": [
+      "磺胺类药物"
+    ],
+    "surgeries": [
+      "冠状动脉搭桥术(2018年)",
+      "胆囊切除术(2005年)"
+    ],
+    "medications": [
+      "阿司匹林 100mg qd",
+      "阿托伐他汀 20mg qd",
+      "氨氯地平 5mg qd",
+      "钙片 600mg qd"
+    ],
+    "family_history": {
+      "father": "心肌梗死(65岁)",
+      "mother": "高血压、骨质疏松"
+    }
+  },
+  "current_visit": {
+    "chief_complaint": "胸闷、气短1周，加重1天",
+    "symptoms": [
+      "胸闷(活动后加重)",
+      "气短",
+      "心悸",
+      "夜间阵发性呼吸困难",
+      "双下肢轻度水肿"
+    ],
+    "onset": "1周前",
+    "duration": "1周",
+    "severity": "重度",
+    "vital_signs": {
+      "temperature": "36.8°C",
+      "blood_pressure": "160/95 mmHg",
+      "heart_rate": "110 bpm",
+      "respiratory_rate": "24 rpm",
+      "oxygen_saturation": "92%"
+    },
+    "physical_exam": {
+      "heart": "心界向左下扩大，心律不齐",
+      "lungs": "双肺底可闻及湿啰音",
+      "extremities": "双下肢凹陷性水肿(++)"
+    },
+    "lab_results": {
+      "cbc": {
+        "wbc": "8.2 × 10^9/L",
+        "hb": "125 g/L"
+      },
+      "bnp": "850 pg/mL",
+      "troponin": "0.05 ng/mL",
+      "ekg": "窦性心动过速，ST-T改变",
+      "echocardiogram": "左心室扩大，射血分数45%"
+    }
+  },
+  "assessment": {
+    "primary_diagnosis": "急性心力衰竭",
+    "differential_diagnosis": [
+      "急性冠脉综合征",
+      "肺部感染",
+      "肺栓塞"
+    ],
+    "severity": "重度，需要住院治疗"
+  },
+  "treatment_plan": {
+    "medications": [
+      "呋塞米 40mg iv stat",
+      "硝酸甘油 5mg sublingual prn",
+      "螺内酯 25mg qd",
+      "调整现有降压药物"
+    ],
+    "procedures": [
+      "吸氧治疗",
+      "心电监护",
+      "限制液体摄入",
+      "低盐饮食"
+    ],
+    "admission": "收入心内科病房",
+    "monitoring": "密切监测生命体征、尿量、体重变化"
+  },
+  "emr_context": {
+    "current_page": "住院病历",
+    "page_sections": [
+      "入院记录",
+      "体格检查",
+      "辅助检查",
+      "初步诊断",
+      "治疗计划"
+    ],
+    "active_tab": "生命体征监测",
+    "recent_activities": [
+      "急诊心电图检查",
+      "BNP检测",
+      "超声心动图检查",
+      "建立静脉通路"
+    ]
+  }
+}

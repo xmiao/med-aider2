@@ -7,7 +7,7 @@ import os
 # 添加src目录到Python路径
 sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
 
-from src.core.aider_console import app
+from src.core.aider2_service import app
 from src.core.config import config
 
 
@@ -23,7 +23,7 @@ def main():
     # 导入并运行FastAPI应用
     import uvicorn
     uvicorn.run(
-        "src.core.api:app",
+        "src.core.aider2_service:app",
         host=config.HOST,
         port=8000,
         reload=True

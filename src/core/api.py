@@ -19,12 +19,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from src.agents.clinical_agent import sync_chat
+from src.agents.clinical_agent import ClinicalAgent
 from src.core.config import config
 
 # 配置日志
 logger = logging.getLogger(__name__)
-
+enhanced_agent_instance = ClinicalAgent()
 
 # ==================== 请求/响应模型定义 ====================
 
@@ -130,7 +130,8 @@ async def chat_with_agent(request: ChatRequest):
     logger.info(f"处理聊天请求 - 会话: {request.session_id}")
 
     try:
-        result = sync_chat(
+        # 直接使用全局智能体实例进行异步对话
+        result = await enhanced_agent_instance.chat(
             message=request.message,
             session_id=request.session_id
         )
@@ -141,7 +142,7 @@ async def chat_with_agent(request: ChatRequest):
                 success=True,
                 response=result["response"],
                 session_id=result["session_id"],
-                timestamp=result["timestamp"]
+                timestamp=result.get("timestamp", "未知")
             )
         else:
             logger.error(f"智能体处理失败: {result['error']}")
@@ -174,8 +175,8 @@ async def async_chat_with_agent(request: ChatRequest):
     logger.info(f"处理异步聊天请求 - 会话: {request.session_id}")
 
     try:
-        # 使用同步聊天方法，因为当前实现已经是异步的
-        result = sync_chat(
+        # 使用异步聊天方法
+        result = await enhanced_agent_instance.chat(
             message=request.message,
             session_id=request.session_id
         )
@@ -186,7 +187,7 @@ async def async_chat_with_agent(request: ChatRequest):
                 success=True,
                 response=result["response"],
                 session_id=result["session_id"],
-                timestamp=result["timestamp"]
+                timestamp=result.get("timestamp", "未知")
             )
         else:
             logger.error(f"智能体处理失败: {result['error']}")
@@ -208,7 +209,7 @@ async def stream_chat_with_agent(request: ChatRequest):
     """
     流式与临床思维智能体对话
     
-    使用真正的LLM流式输出，提供逐字逐句的实时响应体验。
+    提供逐字逐句的实时响应体验，显示智能体的思考过程。
     
     Args:
         request: 包含消息内容和会话ID的请求
@@ -221,21 +222,69 @@ async def stream_chat_with_agent(request: ChatRequest):
     async def generate_stream():
         """生成流式响应"""
         try:
-            # 使用同步聊天方法并模拟流式输出
-            result = sync_chat(
+            # 发送开始事件
+            yield f"data: {json.dumps({'type': 'start', 'session_id': request.session_id})}\n\n"
+            
+            # 使用智能体进行对话
+            result = await enhanced_agent_instance.chat(
                 message=request.message,
                 session_id=request.session_id
             )
             
             if result["success"]:
-                # 模拟流式输出 - 将响应分成多个部分
+                # 发送推理过程事件
+                if result.get("reasoning_chain"):
+                    yield f"data: {json.dumps({'type': 'reasoning_start', 'steps': len(result['reasoning_chain'])})}\n\n"
+                    
+                    for step in result["reasoning_chain"]:
+                        yield f"data: {json.dumps({'type': 'reasoning_step', 'step': step['step'], 'content': step['content']})}\n\n"
+                        await asyncio.sleep(0.1)
+                    
+                    yield f"data: {json.dumps({'type': 'reasoning_end'})}\n\n"
+                
+                # 发送响应内容
                 response_text = result["response"]
-                words = response_text.split()
                 
-                for i, word in enumerate(words):
-                    yield f"data: {json.dumps({'type': 'token', 'content': word + ' ', 'index': i})}\n\n"
-                    await asyncio.sleep(0.05)  # 模拟延迟
+                # 如果响应包含思考过程标记，进行分离
+                if "<think>" in response_text and "</think>" in response_text:
+                    think_start = response_text.find("<think>")
+                    think_end = response_text.find("</think>")
+                    
+                    if think_start != -1 and think_end != -1:
+                        thinking_process = response_text[think_start + len("<think>"):think_end].strip()
+                        final_answer = response_text[think_end + len("</think>"):].strip()
+                        
+                        # 发送思考过程
+                        yield f"data: {json.dumps({'type': 'thinking_start'})}\n\n"
+                        for line in thinking_process.split('\n'):
+                            if line.strip():
+                                yield f"data: {json.dumps({'type': 'thinking_line', 'content': line})}\n\n"
+                                await asyncio.sleep(0.05)
+                        yield f"data: {json.dumps({'type': 'thinking_end'})}\n\n"
+                        
+                        # 发送最终答案
+                        yield f"data: {json.dumps({'type': 'response_start'})}\n\n"
+                        for line in final_answer.split('\n'):
+                            if line.strip():
+                                yield f"data: {json.dumps({'type': 'response_line', 'content': line})}\n\n"
+                                await asyncio.sleep(0.05)
+                    else:
+                        # 直接发送响应
+                        yield f"data: {json.dumps({'type': 'response_start'})}\n\n"
+                        for line in response_text.split('\n'):
+                            if line.strip():
+                                yield f"data: {json.dumps({'type': 'response_line', 'content': line})}\n\n"
+                                await asyncio.sleep(0.05)
+                else:
+                    # 直接发送响应
+                    yield f"data: {json.dumps({'type': 'response_start'})}\n\n"
+                    for line in response_text.split('\n'):
+                        if line.strip():
+                            yield f"data: {json.dumps({'type': 'response_line', 'content': line})}\n\n"
+                            await asyncio.sleep(0.05)
                 
+                # 发送统计信息
+                yield f"data: {json.dumps({'type': 'stats', 'content': f'响应长度: {len(response_text)} 字符'})}\n\n"
                 yield f"data: {json.dumps({'type': 'end', 'success': True})}\n\n"
             else:
                 yield f"data: {json.dumps({'type': 'error', 'content': result.get('error', '未知错误')})}\n\n"

@@ -80,14 +80,35 @@ class ReasoningChain:
                     "strategy": "simple_command"
                 }
 
-        # 2. 检查是否需要递归分析（优先于工具调用）
+        # 2. 检查是否需要工具调用（优先于递归分析）
+        # 工具调用关键词：包含患者姓名、打开、查看等操作
+        is_tool_call = (
+            any(keyword in message_lower for keyword in self.tool_keywords) or
+            # 检查是否包含患者姓名模式（中文姓名通常2-3个字符）
+            (len(message.strip()) <= 10 and any(char in message for char in ['打开', '查看', '搜索'])) or
+            # 检查是否直接是患者姓名
+            (len(message.strip()) <= 5 and not any(keyword in message_lower for keyword in ['症状', '诊断', '治疗', '检查']))
+        )
+
+        if is_tool_call:
+            return {
+                "success": True,
+                "response": "🔧 检测到需要工具调用的查询",
+                "instruction": "use_tools",
+                "session_id": session_id,
+                "strategy": "tool_call"
+            }
+
+        # 3. 检查是否需要递归分析
         # 复杂临床场景：包含多个症状、体征、检查建议等
         is_complex_clinical = (
                 len(message) > 80 or  # 长文本
                 any(keyword in message_lower for keyword in self.recursive_keywords) or  # 复杂关键词
                 ("患者" in message and "症状" in message) or  # 患者症状描述
                 ("建议" in message and "检查" in message) or  # 检查建议
-                ("诊断" in message and "治疗" in message)  # 诊断治疗
+                ("诊断" in message and "治疗" in message) or  # 诊断治疗
+                ("心电图" in message and "分析" in message) or  # 心电图分析
+                ("影像学" in message and "检查" in message)  # 影像学检查
         )
 
         if is_complex_clinical:
@@ -97,16 +118,6 @@ class ReasoningChain:
                 "instruction": "recursive_analysis",
                 "session_id": session_id,
                 "strategy": "recursive"
-            }
-
-        # 3. 检查是否需要工具调用
-        if any(keyword in message_lower for keyword in self.tool_keywords):
-            return {
-                "success": True,
-                "response": "🔧 检测到需要工具调用的查询",
-                "instruction": "use_tools",
-                "session_id": session_id,
-                "strategy": "tool_call"
             }
 
         # 4. 默认使用标准临床推理
@@ -408,13 +419,41 @@ class ReasoningChain:
                     tool_params = task.get("tool_parameters", {})
 
                     try:
-                        tool_result = await self.emr_client.call_tool(tool_name, tool_params)
-                        task_result["result"] = {
-                            "success": True,
-                            "tool": tool_name,
-                            "result": tool_result
-                        }
-                        task["status"] = "completed"
+                        # 检查工具是否可用
+                        available_tools = await self.emr_client.get_available_tools()
+                        tool_names = [tool["name"] for tool in available_tools]
+                        
+                        if tool_name not in tool_names:
+                            # 工具不存在，使用LLM推理
+                            reasoning_prompt = f"""
+                            执行临床推理任务：
+
+                            任务描述：{task.get('description')}
+                            原始查询：{message}
+
+                            请提供专业的临床推理结果。
+                            """
+
+                            reasoning_response = await call_llm_with_response(
+                                user_prompt=reasoning_prompt,
+                                model=config.AGENT_MODEL
+                            )
+
+                            task_result["result"] = {
+                                "success": True,
+                                "response": reasoning_response.choices[0].message.content,
+                                "tool_unavailable": True
+                            }
+                            task["status"] = "completed"
+                        else:
+                            # 工具存在，正常调用
+                            tool_result = await self.emr_client.call_tool(tool_name, tool_params)
+                            task_result["result"] = {
+                                "success": True,
+                                "tool": tool_name,
+                                "result": tool_result
+                            }
+                            task["status"] = "completed"
                     except Exception as e:
                         task_result["result"] = {
                             "success": False,

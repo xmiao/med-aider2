@@ -30,8 +30,8 @@ class MedAiderCLI:
         import socket
         from contextlib import closing
 
-        # 尝试的端口范围
-        ports_to_try = [8000, 8001, 8002, 8003, 8004, 8005, 8006, 8007, 8008, 8009, 8010]
+        # 尝试的端口范围 - 优先尝试Aider服务端口
+        ports_to_try = [8000]
 
         for port in ports_to_try:
             # 首先检查端口是否被占用
@@ -43,16 +43,30 @@ class MedAiderCLI:
                         response = requests.get(f"{api_url}/health", timeout=2)
                         if response.status_code == 200:
                             health_data = response.json()
+                            # 检查是否是Aider服务（有chat端点）而不是EMR服务
                             if health_data.get('status') == 'healthy':
-                                print(f"✅ 找到运行中的服务器: {api_url}")
-                                return api_url
+                                # 额外检查是否有chat端点
+                                try:
+                                    print(json.dumps(health_data, indent=2))
+                                    test_response = requests.post(
+                                        f"{api_url}/chat",
+                                        json={"message": "test", "session_id": "test"},
+                                        timeout=60
+                                    )
+                                    # 如果chat端点存在（即使返回错误），也认为是Aider服务
+                                    if test_response.status_code in [200, 404, 500]:
+                                        print(f"✅ 找到运行中的Aider服务器: {api_url}")
+                                        return api_url
+                                except:
+                                    # 如果chat端点检查失败，继续检查下一个端口
+                                    continue
                     except:
                         continue
 
-        # 如果没有找到可用的服务器
+        # 如果没有找到可用的服务器，优先尝试8000端口（Aider服务）
         print("❌ 错误: 未找到运行中的Med-Aider2服务器")
         print("请先启动服务器: python main.py")
-        print("或手动指定服务器地址: python -m src.core.cli --api-url http://localhost:端口号 interactive")
+        print("或手动指定服务器地址: python -m src.core.cli --api-url http://localhost:8000 interactive")
         raise SystemExit(1)
 
     def test_connection(self) -> bool:

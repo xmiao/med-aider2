@@ -134,6 +134,7 @@ class ReasoningChain:
         strategy = strategy_data.get("strategy")
         user_query = strategy_data.get("user_query", "")
         session_id = strategy_data.get("session_id", "default")
+        context_messages = strategy_data.get("context_messages", [])
 
         # 创建推理链来统一管理步骤
         reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
@@ -151,15 +152,15 @@ class ReasoningChain:
 
         elif strategy == "tool_call":
             reasoning_chain.add_step("工具调用", "启动工具调用流程")
-            return await self.call_tool_with_llm(user_query, session_id, reasoning_chain)
+            return await self.call_tool_with_llm(user_query, session_id, reasoning_chain, context_messages)
 
         elif strategy == "recursive":
             reasoning_chain.add_step("递归分析", "启动递归分析流程")
-            return await self.handle_recursive_analysis(user_query, session_id, reasoning_chain)
+            return await self.handle_recursive_analysis(user_query, session_id, reasoning_chain, context_messages)
 
         elif strategy == "standard":
             reasoning_chain.add_step("标准推理", "启动标准临床推理流程")
-            return await self.handle_standard_reasoning(user_query, session_id, reasoning_chain)
+            return await self.handle_standard_reasoning(user_query, session_id, reasoning_chain, context_messages)
 
         else:
             reasoning_chain.add_step("错误处理", f"未知策略: {strategy}")
@@ -170,7 +171,8 @@ class ReasoningChain:
             }
 
     async def call_tool_with_llm(self, user_query: str, session_id: str = "default",
-                                 reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
+                                 reasoning_chain: Optional['ReasoningChain'] = None, 
+                                 context_messages: List[Dict] = None) -> Dict[str, Any]:
         try:
             # 步骤 A: 从 EMR API 获取可用工具
             logger.info("🔍 正在从 EMR API 获取可用工具...")
@@ -202,11 +204,15 @@ class ReasoningChain:
             logger.info(f"🤖 正在向 DeepSeek 发送查询: \"{user_query}\"")
             reasoning_chain.add_step("LLM分析", "使用DeepSeek分析用户查询并决定工具调用")
 
+            # 构建包含上下文的消息列表
+            messages_with_context = context_messages.copy() if context_messages else []
+            messages_with_context.append({"role": "user", "content": user_query})
+
             try:
                 response = await call_llm_with_response(
                     user_prompt=user_query,
                     model=config.AGENT_MODEL,
-                    messages=[{"role": "user", "content": user_query}],
+                    messages=messages_with_context,
                     tools=http_tools,
                     tool_choice="auto"
                 )
@@ -312,7 +318,8 @@ class ReasoningChain:
             return {"success": False, "error": f"工具调用智能体执行失败: {e}"}
 
     async def handle_recursive_analysis(self, message: str, session_id: str,
-                                        reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
+                                        reasoning_chain: Optional['ReasoningChain'] = None, 
+                                        context_messages: List[Dict] = None) -> Dict[str, Any]:
         """处理递归分析任务"""
         logger.info(f"🔄 启动递归分析: {message}...")
 
@@ -530,7 +537,8 @@ class ReasoningChain:
             }
 
     async def handle_standard_reasoning(self, message: str, session_id: str,
-                                        reasoning_chain: Optional['ReasoningChain'] = None) -> Dict[str, Any]:
+                                        reasoning_chain: Optional['ReasoningChain'] = None, 
+                                        context_messages: List[Dict] = None) -> Dict[str, Any]:
         """处理标准临床推理"""
         logger.info(f"🧠 使用标准临床推理: {message[:50]}...")
 
@@ -561,10 +569,15 @@ class ReasoningChain:
             </think>
             """
 
+            # 构建包含上下文的消息列表
+            messages_with_context = context_messages.copy() if context_messages else []
+            messages_with_context.append({"role": "user", "content": thinking_prompt})
+
             # 使用 DeepSeek 进行思维链推理
             thinking_response = await call_llm_with_response(
                 user_prompt=thinking_prompt,
                 model=config.AGENT_MODEL,
+                messages=messages_with_context,
                 system_prompt="你是一个专业的临床医生，能够进行准确的临床推理和诊断。"
             )
 
@@ -611,7 +624,7 @@ class ReasoningChain:
                 "session_id": session_id
             }
 
-    async def execute_clinical_dialogue(self, message: str, session_id: str = "default") -> Dict[str, Any]:
+    async def execute_clinical_dialogue(self, message: str, session_id: str = "default", context_messages: List[Dict] = None) -> Dict[str, Any]:
         """执行临床对话处理"""
         logger.info(f"💬 执行临床对话: {message[:50]}...")
 
@@ -619,6 +632,7 @@ class ReasoningChain:
             # 分析用户查询，决定处理策略
             strategy_data = self.analyze_user_query_for_strategy(message, session_id)
             strategy_data["user_query"] = message
+            strategy_data["context_messages"] = context_messages or []
 
             # 执行策略
             result = await self.execute_strategy(strategy_data)

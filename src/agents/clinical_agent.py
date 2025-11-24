@@ -79,8 +79,31 @@ class ClinicalAgent:
         logger.info(f"💬 处理临床对话 [{session_id}]: {message[:50]}...")
 
         try:
-            # 使用临床推理引擎处理对话
-            result = await self.reasoning_engine.execute_clinical_dialogue(message, session_id)
+            # 获取当前会话的历史上下文
+            session_history = self.get_session_history(session_id)
+            
+            # 构建上下文信息
+            context_messages = []
+            if session_history:
+                # 添加最近的历史对话（最多5轮）
+                recent_history = session_history[-5:]  # 限制历史长度避免token超限
+                for history_item in recent_history:
+                    context_messages.append({
+                        "role": "user",
+                        "content": history_item["user_message"]
+                    })
+                    if history_item["agent_response"]:
+                        context_messages.append({
+                            "role": "assistant",
+                            "content": history_item["agent_response"]
+                        })
+
+            # 使用临床推理引擎处理对话，传递上下文
+            result = await self.reasoning_engine.execute_clinical_dialogue(
+                message, 
+                session_id, 
+                context_messages
+            )
 
             # 记录会话历史
             if session_id not in self.sessions:
@@ -90,7 +113,9 @@ class ClinicalAgent:
                 "timestamp": self._get_timestamp(),
                 "user_message": message,
                 "agent_response": result.get("response", ""),
-                "mode": result.get("mode", "unknown")
+                "mode": result.get("mode", "unknown"),
+                "tools_used": result.get("tools_used", []),
+                "reasoning_steps": result.get("reasoning_chain", [])
             })
 
             return result

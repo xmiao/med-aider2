@@ -113,7 +113,7 @@ class LangChainReasoningChain:
         # 5. 结果整合链 - 用于多步骤推理
         self.integration_chain = self._create_integration_chain()
 
-        # 移除不必要的链，简化架构
+
 
 
     def _create_strategy_chain(self):

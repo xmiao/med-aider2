@@ -1,5 +1,5 @@
 """
-应用配置管理模块
+配置管理模块
 """
 import os
 
@@ -9,21 +9,12 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-<<<<<<<< HEAD:config/settings.py
-class Settings:
-    """应用配置类"""
-    
-    # API配置
-    OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-    OPENAI_BASE_URL: str = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-========
 class Config:
     """配置类"""
 
     # API配置 - 使用 DeepSeek API
     DEEPSEEK_API_KEY: str = os.getenv("DEEPSEEK_API_KEY", os.getenv("OPENAI_API_KEY", ""))
     DEEPSEEK_BASE_URL: str = os.getenv("DEEPSEEK_BASE_URL", os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com"))
->>>>>>>> refactor-directory-structure:src/core/config.py
     AGENT_MODEL: str = os.getenv("AGENT_MODEL", "deepseek-chat")
     AGENT_TEMPERATURE: float = float(os.getenv("AGENT_TEMPERATURE", "0.7"))
     MAX_TOKENS: int = int(os.getenv("MAX_TOKENS", "1000"))
@@ -31,18 +22,11 @@ class Config:
     # 服务器配置
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8000"))
-<<<<<<<< HEAD:config/settings.py
-    
-    # 数据配置
-    DATA_DIR: str = os.getenv("DATA_DIR", "data/patient_records")
-    
-========
 
     # MCP配置
     MCP_SERVER_COMMAND: str = os.getenv("MCP_SERVER_COMMAND", "python")
     MCP_SERVER_ARGS: str = os.getenv("MCP_SERVER_ARGS", "")
 
->>>>>>>> refactor-directory-structure:src/core/config.py
     # 智能体配置
     SYSTEM_PROMPT: str = """你是一个专业的医疗助手智能体，具备临床思维和推理能力。你的职责是：
 
@@ -85,4 +69,4 @@ class Config:
 
 
 # 全局配置实例
-settings = Settings()
+config = Config()

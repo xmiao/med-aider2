@@ -449,11 +449,14 @@ class PatientWorkspace:
 # 全局患者工作空间实例
 patient_workspace_instance = PatientWorkspace()
 
-# 导入操作工具
-from .patient_workspace_tools import PatientWorkspaceTools, get_patient_workspace_tools
+# 延迟导入操作工具以避免循环依赖
+def get_patient_workspace_tools():
+    """获取患者工作空间工具实例"""
+    from .patient_workspace_tools import PatientWorkspaceTools
+    return PatientWorkspaceTools(patient_workspace_instance)
 
 # 为全局实例创建操作工具
-patient_workspace_tools = PatientWorkspaceTools(patient_workspace_instance)
+
 
 
 async def test_patient_workspace():

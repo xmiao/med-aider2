@@ -95,28 +95,26 @@ class LangChainReasoningChain:
         self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
 
     def _init_langchain_components(self):
-        """初始化 LangChain 组件"""
+        """初始化 LangChain 组件 - 使用最佳实践"""
 
-        # 1. 策略分析链
+        # 使用更简洁的链定义，避免不必要的复杂性
+        # 1. 策略分析链 - 使用更精确的模板
         self.strategy_chain = self._create_strategy_chain()
 
-        # 2. 简单命令处理链
+        # 2. 简单命令处理链 - 保持简单
         self.simple_command_chain = self._create_simple_command_chain()
 
-        # 3. 工具调用链
-        self.tool_calling_chain = self._create_tool_calling_chain()
-
-        # 4. 递归分析链
-        self.recursive_analysis_chain = self._create_recursive_analysis_chain()
-
-        # 5. 标准推理链
+        # 3. 标准推理链 - 优化为主要的临床推理引擎
         self.standard_reasoning_chain = self._create_standard_reasoning_chain()
 
-        # 6. 任务拆解链
+        # 4. 任务拆解链 - 用于复杂场景
         self.task_decomposition_chain = self._create_task_decomposition_chain()
 
-        # 7. 结果整合链
+        # 5. 结果整合链 - 用于多步骤推理
         self.integration_chain = self._create_integration_chain()
+
+        # 移除不必要的链，简化架构
+
 
     def _create_strategy_chain(self):
         """创建策略分析链"""

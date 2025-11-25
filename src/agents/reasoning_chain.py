@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import sys
-from typing import Any, List, Dict
+from typing import Any
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -85,6 +85,11 @@ class LangChainReasoningChain:
 
         # 工具调用关键词
         self.tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录"]
+
+        # 患者工作空间操作关键词
+        self.workspace_operation_keywords = [
+            "ps",
+        ]
 
         # 递归分析关键词
         self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
@@ -202,11 +207,6 @@ class LangChainReasoningChain:
         chain = prompt | llm_wrapper
         return chain
 
-        return chain
-
-
-
-
     def _create_recursive_analysis_chain(self):
         """创建递归分析链"""
         template = """
@@ -280,10 +280,10 @@ class LangChainReasoningChain:
                 """
             else:
                 input_text = str(input_data)
-            
+
             # 调用同步LLM方法
             reasoning_result = self._call_llm_sync(input_text)
-            
+
             return {"reasoning": reasoning_result}
 
         chain = prompt | llm_wrapper
@@ -393,14 +393,27 @@ class LangChainReasoningChain:
                     "strategy": "simple_command"
                 }
 
-        # 2. 检查是否需要工具调用
+        # 2. 检查是否是患者工作空间操作
+        is_workspace_operation = any(keyword in message for keyword in self.workspace_operation_keywords)
+
+        if is_workspace_operation:
+            return {
+                "success": True,
+                "response": "🛠️ 检测到患者工作空间操作",
+                "instruction": "workspace_operation",
+                "session_id": session_id,
+                "strategy": "workspace_operation"
+            }
+
+        # 3. 检查是否需要工具调用
         is_tool_call = (
                 any(keyword in message_lower for keyword in self.tool_keywords) or
                 '打开' in message_lower or
                 '查看' in message_lower or
                 '搜索' in message_lower or
                 '获取' in message_lower or
-                (len(message.strip()) <= 10 and any(char in message for char in ['P', 'p']) and any(char.isdigit() for char in message)) or
+                (len(message.strip()) <= 10 and any(char in message for char in ['P', 'p']) and any(
+                    char.isdigit() for char in message)) or
                 (len(message.strip()) <= 5 and not any(
                     keyword in message_lower for keyword in ['症状', '诊断', '治疗', '检查']))
         )
@@ -452,6 +465,8 @@ class LangChainReasoningChain:
 
         if strategy == "simple_command":
             return await self._handle_simple_command(strategy_data, session_id)
+        elif strategy == "workspace_operation":
+            return await self._handle_workspace_operation(user_query, session_id)
         elif strategy == "tool_call":
             return await self._handle_tool_call(user_query, session_id, context_messages)
         elif strategy == "recursive":
@@ -462,6 +477,41 @@ class LangChainReasoningChain:
             return {
                 "success": False,
                 "error": f"未知策略: {strategy}",
+                "session_id": session_id
+            }
+
+    async def _handle_workspace_operation(self, user_query: str, session_id: str) -> Dict[str, Any]:
+        """处理患者工作空间操作"""
+        try:
+            logger.info(f"🛠️ 处理患者工作空间操作: {user_query}")
+
+            # 延迟导入避免循环依赖
+            from .patient_workspace_tools import patient_workspace_tools
+
+            # 使用患者工作空间工具执行命令
+            result = await patient_workspace_tools.execute_command(user_query, session_id=session_id)
+
+            if result.success:
+                return {
+                    "success": True,
+                    "response": result.message,
+                    "data": result.data,
+                    "session_id": session_id,
+                    "mode": "workspace_operation"
+                }
+            else:
+                return {
+                    "success": False,
+                    "error": result.error or result.message,
+                    "session_id": session_id,
+                    "mode": "workspace_operation"
+                }
+
+        except Exception as e:
+            logger.error(f"患者工作空间操作失败: {e}")
+            return {
+                "success": False,
+                "error": f"患者工作空间操作失败: {e}",
                 "session_id": session_id
             }
 
@@ -509,7 +559,8 @@ class LangChainReasoningChain:
                 "session_id": session_id
             }
 
-    async def _handle_recursive_analysis(self, user_query: str, session_id: str, context_messages: List[Dict]) -> Dict[str, Any]:
+    async def _handle_recursive_analysis(self, user_query: str, session_id: str, context_messages: List[Dict]) -> Dict[
+        str, Any]:
         """处理递归分析"""
         try:
             # 使用 LangChain 任务拆解链
@@ -547,7 +598,8 @@ class LangChainReasoningChain:
                 "session_id": session_id
             }
 
-    async def _handle_standard_reasoning(self, user_query: str, session_id: str, context_messages: List[Dict]) -> Dict[str, Any]:
+    async def _handle_standard_reasoning(self, user_query: str, session_id: str, context_messages: List[Dict]) -> Dict[
+        str, Any]:
         """处理标准推理"""
         try:
             # 获取患者上下文
@@ -783,10 +835,10 @@ class LangChainReasoningChain:
                 try:
                     # 构建正确的消息格式：user -> assistant(with tool_calls) -> tool responses
                     final_messages = []
-                    
+
                     # 添加原始用户消息
                     final_messages.append({"role": "user", "content": user_query})
-                    
+
                     # 添加assistant消息（包含tool_calls）
                     assistant_message = {
                         "role": "assistant",
@@ -803,7 +855,7 @@ class LangChainReasoningChain:
                         ]
                     }
                     final_messages.append(assistant_message)
-                    
+
                     # 添加所有tool响应消息，确保每个tool_call都有对应的响应
                     for tool_call in tool_calls:
                         # 在messages_for_final_response中找到对应的tool响应
@@ -812,7 +864,7 @@ class LangChainReasoningChain:
                             if msg.get("role") == "tool" and msg.get("tool_call_id") == tool_call.id:
                                 tool_response = msg
                                 break
-                        
+
                         if tool_response:
                             final_messages.append(tool_response)
                         else:
@@ -823,7 +875,7 @@ class LangChainReasoningChain:
                                 "name": tool_call.function.name,
                                 "content": "工具执行完成，但没有返回结果"
                             })
-                    
+
                     final_response = await call_llm_with_response(
                         user_prompt="请基于工具调用结果回答用户的问题",
                         model=config.AGENT_MODEL,

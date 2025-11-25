@@ -14,10 +14,12 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from src.agents.emr_client import EMRHTTPClient
-from src.agents.reasoning_chain import ReasoningChain
+from src.agents.reasoning_chain import LangChainReasoningChain, ReasoningChain
+from src.agents.patient_workspace import PatientWorkspace
 from src.core.config import config
 from src.utils.helpers import *
 from src.utils.optimizations import time_operation
+
 
 logger = logging.getLogger(__name__)
 

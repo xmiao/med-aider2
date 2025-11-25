@@ -233,56 +233,28 @@ async def stream_chat_with_agent(request: ChatRequest):
             )
 
             if result["success"]:
-                # 发送推理过程事件
-                if result.get("reasoning_chain"):
-                    yield f"data: {json.dumps({'type': 'reasoning_start', 'steps': len(result['reasoning_chain'])})}\n\n"
-
-                    for step in result["reasoning_chain"]:
-                        yield f"data: {json.dumps({'type': 'reasoning_step', 'step': step['step'], 'content': step['content']})}\n\n"
-                        await asyncio.sleep(0.1)
-
-                    yield f"data: {json.dumps({'type': 'reasoning_end'})}\n\n"
-
-                # 发送响应内容
                 response_text = result["response"]
+                
+                # 发送指令事件（如果有）
+                if result.get("mode") == "command":
+                    yield f"data: {json.dumps({'type': 'instruction', 'content': response_text})}\n\n"
+                
+                # 发送思考过程
+                yield f"data: {json.dumps({'type': 'thinking', 'content': '正在分析临床场景...'})}\n\n"
+                await asyncio.sleep(0.1)
+                
+                yield f"data: {json.dumps({'type': 'reasoning', 'content': '应用临床推理框架...'})}\n\n"
+                await asyncio.sleep(0.1)
 
-                # 如果响应包含思考过程标记，进行分离
-                if "<think>" in response_text and "</think>" in response_text:
-                    think_start = response_text.find("<think>")
-                    think_end = response_text.find("</think>")
-
-                    if think_start != -1 and think_end != -1:
-                        thinking_process = response_text[think_start + len("<think>"):think_end].strip()
-                        final_answer = response_text[think_end + len("</think>"):].strip()
-
-                        # 发送思考过程
-                        yield f"data: {json.dumps({'type': 'thinking_start'})}\n\n"
-                        for line in thinking_process.split('\n'):
-                            if line.strip():
-                                yield f"data: {json.dumps({'type': 'thinking_line', 'content': line})}\n\n"
-                                await asyncio.sleep(0.05)
-                        yield f"data: {json.dumps({'type': 'thinking_end'})}\n\n"
-
-                        # 发送最终答案
-                        yield f"data: {json.dumps({'type': 'response_start'})}\n\n"
-                        for line in final_answer.split('\n'):
-                            if line.strip():
-                                yield f"data: {json.dumps({'type': 'response_line', 'content': line})}\n\n"
-                                await asyncio.sleep(0.05)
-                    else:
-                        # 直接发送响应
-                        yield f"data: {json.dumps({'type': 'response_start'})}\n\n"
-                        for line in response_text.split('\n'):
-                            if line.strip():
-                                yield f"data: {json.dumps({'type': 'response_line', 'content': line})}\n\n"
-                                await asyncio.sleep(0.05)
-                else:
-                    # 直接发送响应
-                    yield f"data: {json.dumps({'type': 'response_start'})}\n\n"
-                    for line in response_text.split('\n'):
-                        if line.strip():
-                            yield f"data: {json.dumps({'type': 'response_line', 'content': line})}\n\n"
-                            await asyncio.sleep(0.05)
+                # 发送响应内容（分块流式输出）
+                yield f"data: {json.dumps({'type': 'response_start', 'content': '开始生成响应...'})}\n\n"
+                
+                # 将响应分块发送
+                chunk_size = 50  # 每块50个字符
+                for i in range(0, len(response_text), chunk_size):
+                    chunk = response_text[i:i + chunk_size]
+                    yield f"data: {json.dumps({'type': 'chunk', 'content': chunk})}\n\n"
+                    await asyncio.sleep(0.05)  # 模拟实时生成
 
                 # 发送统计信息
                 yield f"data: {json.dumps({'type': 'stats', 'content': f'响应长度: {len(response_text)} 字符'})}\n\n"

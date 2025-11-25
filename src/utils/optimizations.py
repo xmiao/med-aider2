@@ -106,11 +106,11 @@ def cache_result(ttl: int = 300):
 
 
 def time_operation(operation_name: str):
-    """计时装饰器"""
+    """计时装饰器（支持同步和异步函数）"""
 
     def decorator(func):
         @functools.wraps(func)
-        async def wrapper(*args, **kwargs):
+        async def async_wrapper(*args, **kwargs):
             performance_monitor.start_timer(operation_name)
             try:
                 result = await func(*args, **kwargs)
@@ -118,9 +118,24 @@ def time_operation(operation_name: str):
             finally:
                 performance_monitor.end_timer(operation_name)
 
-        return wrapper
+        @functools.wraps(func)
+        def sync_wrapper(*args, **kwargs):
+            performance_monitor.start_timer(operation_name)
+            try:
+                result = func(*args, **kwargs)
+                return result
+            finally:
+                performance_monitor.end_timer(operation_name)
+
+        # 根据函数类型返回相应的包装器
+        if asyncio.iscoroutinefunction(func):
+            return async_wrapper
+        else:
+            return sync_wrapper
 
     return decorator
+
+
 
 
 class AsyncLLMExecutor:

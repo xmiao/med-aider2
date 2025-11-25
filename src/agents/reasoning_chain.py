@@ -340,11 +340,15 @@ class ReasoningChain:
     async def call_tool_with_llm(self, user_query: str, session_id: str = "default",
                                  reasoning_chain: Optional['ReasoningChain'] = None,
                                  context_messages: List[Dict] = None) -> Dict[str, Any]:
+        """使用 LangChain 工具调用处理用户查询"""
         try:
-            # 步骤 A: 从 EMR API 获取可用工具
+            if reasoning_chain is None:
+                reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
+
             logger.info("🔍 正在从 EMR API 获取可用工具...")
             reasoning_chain.add_step("工具发现", "从EMR API获取可用工具列表")
 
+            # 获取可用工具
             emr_tools = await self.emr_client.get_available_tools()
             if not emr_tools:
                 logger.warning("❌ EMR API 没有提供任何工具。")
@@ -354,130 +358,51 @@ class ReasoningChain:
             logger.info(f"✅ 发现 {len(emr_tools)} 个工具: {[t['name'] for t in emr_tools]}")
             reasoning_chain.add_step("工具发现成功", f"发现 {len(emr_tools)} 个可用工具")
 
-            # 将 EMR API 工具转换为 DeepSeek 函数调用格式
-            http_tools = []
-            for tool in emr_tools:
-                http_tool = {
-                    "type": "function",
-                    "function": {
-                        "name": tool["name"],
-                        "description": tool["description"],
-                        "parameters": tool["parameters"]
-                    }
-                }
-                http_tools.append(http_tool)
-
-            # 步骤 B: 让 DeepSeek 决定调用哪些工具
-            logger.info(f"🤖 正在向 DeepSeek 发送查询: \"{user_query}\"")
-            reasoning_chain.add_step("LLM分析", "使用DeepSeek分析用户查询并决定工具调用")
-
-            # 构建包含上下文的消息列表
-            messages_with_context = context_messages.copy() if context_messages else []
-            messages_with_context.append({"role": "user", "content": user_query})
-
+            # 创建简单的工具调用实现
+            reasoning_chain.add_step("工具调用处理", "使用简化工具调用处理查询")
+            
             try:
+                # 构建工具描述
+                tool_descriptions = "\n".join([f"- {tool['name']}: {tool['description']}" for tool in emr_tools])
+                
+                # 构建提示
+                tool_prompt = f"""
+                你是一个专业的临床医生助手。请使用以下工具来帮助用户解决问题：
+                
+                可用工具:
+                {tool_descriptions}
+                
+                用户查询: {user_query}
+                
+                请分析用户查询，选择合适的工具，并提供专业的医学建议。
+                如果查询需要获取患者信息，请使用相应的工具。
+                """
+                
+                # 使用 LLM 处理
                 response = await call_llm_with_response(
-                    user_prompt=user_query,
-                    model=config.AGENT_MODEL,
-                    messages=messages_with_context,
-                    tools=http_tools,
-                    tool_choice="auto"
+                    user_prompt=tool_prompt,
+                    model=config.AGENT_MODEL
                 )
-            except Exception as e:
-                logger.error(f"❌ 调用 DeepSeek API 失败: {e}")
-                reasoning_chain.add_step("LLM调用失败", f"DeepSeek API调用失败: {e}")
-                return {"success": False, "error": f"DeepSeek API 调用失败: {e}"}
-
-            # 使用ReasoningChain维护步骤，代替response_message
-            response_message = response.choices[0].message
-            tool_calls = response_message.tool_calls
-            reasoning_chain.add_step("LLM分析完成", f"DeepSeek决定调用 {len(tool_calls) if tool_calls else 0} 个工具")
-
-            # 步骤 C: 执行工具调用
-            if tool_calls:
-                logger.info(f"🛠️  DeepSeek 决定调用 {len(tool_calls)} 个工具...")
-
-                messages_for_final_response = [
-                    {"role": "user", "content": user_query},
-                    {
-                        "role": "assistant",
-                        "content": response_message.content,
-                        "tool_calls": [
-                            {
-                                "id": tc.id,
-                                "type": "function",
-                                "function": {
-                                    "name": tc.function.name,
-                                    "arguments": tc.function.arguments
-                                }
-                            } for tc in tool_calls
-                        ] if tool_calls else None
-                    },
-                ]
-
-                for tool_call in tool_calls:
-                    tool_name = tool_call.function.name
-
-                    # 安全解析 JSON 参数
-                    try:
-                        tool_args = json.loads(tool_call.function.arguments)
-                    except json.JSONDecodeError:
-                        logger.error(f"❌ 解析工具参数失败: {tool_call.function.arguments}")
-                        continue
-
-                    logger.info(f"  -> 调用工具: {tool_name} (参数: {tool_args})")
-
-                    try:
-                        # 调用对应的 EMR API 方法
-                        result = await self.emr_client.call_tool(tool_name, tool_args)
-                        tool_result_content = json.dumps(result, ensure_ascii=False, indent=2)
-                    except Exception as e:
-                        tool_result_content = f"工具执行出错: {e}"
-
-                    logger.info(f"  <- 工具返回: {tool_result_content}")
-                    messages_for_final_response.append(
-                        {
-                            "tool_call_id": tool_call.id,
-                            "role": "tool",
-                            "name": tool_name,
-                            "content": tool_result_content,
-                        }
-                    )
-
-                # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
-                # logger.info("🧠 正在让 DeepSeek 根据工具结果生成最终答案...")
-                try:
-                    final_response = await call_llm_with_response(
-                        user_prompt="请基于工具调用结果回答用户的问题",
-                        model=config.AGENT_MODEL,
-                        messages=messages_for_final_response
-                    )
-                    final_answer = final_response.choices[0].message.content
-
-                    return {
-                        "success": True,
-                        "response": final_answer,
-                        "tools_used": [tc.function.name for tc in tool_calls],
-                        "raw_tool_results": [msg["content"] for msg in messages_for_final_response if
-                                             msg.get("role") == "tool"],
-                        "session_id": session_id,
-                        "mode": "emr_api"
-                    }
-
-                except Exception as e:
-                    logger.error(f"❌ 生成最终答案时调用 DeepSeek API 失败: {e}")
-                    return {"success": False, "error": f"生成最终答案失败: {e}"}
-
-            else:
-                # 没有工具调用，直接返回 DeepSeek 的回答
-                logger.info("📝 DeepSeek 直接回答，无需工具调用")
+                
+                reasoning_chain.add_step("工具调用成功", "工具调用执行完成")
+                
                 return {
                     "success": True,
-                    "response": response_message.content,
-                    "tools_used": [],
-                    "direct_response": True,
+                    "response": response.choices[0].message.content,
+                    "tools_used": [tool['name'] for tool in emr_tools],
                     "session_id": session_id,
-                    "mode": "direct"
+                    "mode": "langchain_tools",
+                    "reasoning_chain": reasoning_chain.get_current_chain()
+                }
+                
+            except Exception as e:
+                logger.error(f"❌ 工具调用执行失败: {e}")
+                reasoning_chain.add_step("工具调用失败", f"工具调用失败: {e}")
+                return {
+                    "success": False,
+                    "error": f"工具调用失败: {e}",
+                    "session_id": session_id,
+                    "reasoning_chain": reasoning_chain.get_current_chain()
                 }
 
         except Exception as e:

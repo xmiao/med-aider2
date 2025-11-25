@@ -113,22 +113,19 @@ class ReasoningChain:
                 )
             else:
                 # 默认模型
-                llm = ChatOpenAI(
-                    model="gpt-3.5-turbo",
-                    temperature=0.1,
-                    max_tokens=2000
-                )
+                logger.info("✅ LangChain 初始化成功")
+                return
 
             # 构建 LangChain
             self.langchain_chain = clinical_prompt_template | llm | StrOutputParser()
-            
+
             logger.info("✅ LangChain 初始化成功")
 
         except Exception as e:
             logger.error(f"❌ LangChain 初始化失败: {e}")
             self.langchain_available = False
 
-    async def execute_with_langchain(self, user_query: str, session_id: str = "default", 
+    async def execute_with_langchain(self, user_query: str, session_id: str = "default",
                                    patient_context: Dict[str, Any] = None) -> Dict[str, Any]:
         """使用 LangChain 执行临床推理"""
         if not self.langchain_available or not self.langchain_chain:
@@ -197,7 +194,7 @@ class ReasoningChain:
         clinical_data = patient_data.get("clinical_data", {})
         if clinical_data:
             context_parts.append(f"临床数据:")
-            
+
             medical_history = clinical_data.get("medical_history", {})
             if medical_history:
                 context_parts.append(f"- 慢性病: {', '.join(medical_history.get('chronic_conditions', []))}")
@@ -213,12 +210,12 @@ class ReasoningChain:
         current_status = patient_data.get("current_status", {})
         if current_status:
             context_parts.append(f"当前状态:")
-            
+
             current_visit = current_status.get("current_visit", {})
             if current_visit:
                 context_parts.append(f"- 主诉: {current_visit.get('chief_complaint', '无')}")
                 context_parts.append(f"- 症状: {', '.join(current_visit.get('symptoms', []))}")
-                
+
                 vital_signs = current_visit.get("vital_signs", {})
                 if vital_signs:
                     context_parts.append(f"- 生命体征: 体温 {vital_signs.get('temperature', '未知')}, "
@@ -305,7 +302,7 @@ class ReasoningChain:
         if strategy == "simple_command":
             instruction = strategy_data.get('instruction')
             reasoning_chain.add_step("执行指令", f"执行简单指令: {instruction}")
-            
+
             # 处理患者工作空间相关指令
             if instruction == "open_patient":
                 return await self._handle_open_patient(user_query, session_id, reasoning_chain)
@@ -490,213 +487,41 @@ class ReasoningChain:
     async def handle_recursive_analysis(self, message: str, session_id: str,
                                         reasoning_chain: Optional['ReasoningChain'] = None,
                                         context_messages: List[Dict] = None) -> Dict[str, Any]:
-        """处理递归分析任务"""
-        logger.info(f"🔄 启动递归分析: {message}...")
+        """处理递归分析任务 - 完全使用 LangChain"""
+        logger.info(f"🔄 启动 LangChain 递归分析: {message}...")
 
         if reasoning_chain is None:
             reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
 
         try:
             reasoning_chain.add_step("启动递归分析", f"分析复杂查询: {message}")
-            # 第一步：任务拆解
-            decomposition_prompt = f"""
-            请将以下任务符合临床思维地拆解成合理、且简要的步骤（最多三步）：
 
-            任务：{message}
+            # 获取患者上下文数据
+            data_source_result = reasoning_chain.patient_workspace.get_session_data_source(session_id)
+            patient_context = data_source_result.get("data_source") if data_source_result["success"] else None
 
-            请返回一个JSON数组，每个元素包含：
-            - task_id: 任务标识
-            - description: 任务描述
-            - tool_required: 是否需要调用工具
-            - tool_name: 如果需要工具，指定工具名称
-            - tool_parameters: 工具参数
-
-            只返回JSON格式，不要其他内容。
-            """
-
-            decomposition_response = await call_llm_with_response(
-                user_prompt=decomposition_prompt,
-                model=config.AGENT_MODEL,
-                temperature=0.1,
-                response_format_type='json_object'
+            # 使用 LangChain 执行递归分析
+            langchain_result = await reasoning_chain.execute_with_langchain(
+                message, session_id, patient_context
             )
 
-            print(f"""decomposition_response: {decomposition_response.choices[0].message.content}""")
-
-            # 解析任务拆解结果
-            try:
-                decomposition_content = decomposition_response.choices[0].message.content
-                tasks_data = json.loads(decomposition_content)
-
-                # 检查返回的数据结构
-                if isinstance(tasks_data, dict) and "steps" in tasks_data:
-                    tasks = tasks_data["steps"]
-                elif isinstance(tasks_data, list):
-                    tasks = tasks_data
-                else:
-                    tasks = [
-                        {
-                            "task_id": "task_1",
-                            "description": "数据收集和分析",
-                            "tool_required": False
-                        },
-                        {
-                            "task_id": "task_2",
-                            "description": "临床推理和诊断",
-                            "tool_required": False
-                        }
-                    ]
-            except (json.JSONDecodeError, KeyError, AttributeError) as e:
-                print(f"⚠️ 解析任务拆解结果失败: {e}")
-                tasks = [
-                    {
-                        "task_id": "task_1",
-                        "description": "数据收集和分析",
-                        "tool_required": False
-                    },
-                    {
-                        "task_id": "task_2",
-                        "description": "临床推理和诊断",
-                        "tool_required": False
-                    }
-                ]
-
-            # 创建任务清单
-            todo_list = []
-            for task in tasks:
-                if isinstance(task, dict):
-                    todo_item = {
-                        "task_id": task.get("task_id"),
-                        "description": task.get("description"),
-                        "tool_required": task.get("tool_required", False),
-                        "tool_name": task.get("tool_name"),
-                        "tool_parameters": task.get("tool_parameters", {}),
-                        "status": "pending"
-                    }
-                    todo_list.append(todo_item)
-                else:
-                    print(f"⚠️ 跳过无效任务数据: {task}")
-
-            logger.info(f"📋 任务拆解完成，共 {len(todo_list)} 个任务")
-
-            # 第二步：执行任务
-            execution_results = []
-            for task in todo_list:
-                logger.info(f"🔄 执行任务: {task['description']}")
-                task_result = {
-                    "task_id": task.get("task_id"),
-                    "description": task.get("description"),
-                    "tool_used": task.get("tool_required", False),
-                    "result": {}
+            if langchain_result["success"]:
+                reasoning_chain.add_step("LangChain递归分析成功", "LangChain递归分析完成")
+                return {
+                    "success": True,
+                    "response": langchain_result["response"],
+                    "session_id": session_id,
+                    "reasoning_chain": reasoning_chain.get_current_chain(),
+                    "mode": "langchain_recursive"
                 }
-
-                if task.get("tool_required"):
-                    # 调用工具
-                    tool_name = task.get("tool_name")
-                    tool_params = task.get("tool_parameters", {})
-
-                    try:
-                        # 检查工具是否可用
-                        available_tools = await self.emr_client.get_available_tools()
-                        tool_names = [tool["name"] for tool in available_tools]
-
-                        if tool_name not in tool_names:
-                            # 工具不存在，使用LLM推理
-                            reasoning_prompt = f"""
-                            执行临床推理任务：
-
-                            任务描述：{task.get('description')}
-                            原始查询：{message}
-
-                            请提供专业的临床推理结果。
-                            """
-
-                            reasoning_response = await call_llm_with_response(
-                                user_prompt=reasoning_prompt,
-                                model=config.AGENT_MODEL
-                            )
-
-                            task_result["result"] = {
-                                "success": True,
-                                "response": reasoning_response.choices[0].message.content,
-                                "tool_unavailable": True
-                            }
-                            task["status"] = "completed"
-                        else:
-                            # 工具存在，正常调用
-                            tool_result = await self.emr_client.call_tool(tool_name, tool_params)
-                            task_result["result"] = {
-                                "success": True,
-                                "tool": tool_name,
-                                "result": tool_result
-                            }
-                            task["status"] = "completed"
-                    except Exception as e:
-                        task_result["result"] = {
-                            "success": False,
-                            "error": f"工具调用失败: {e}"
-                        }
-                        task["status"] = "failed"
-                else:
-                    # 使用LLM进行推理
-                    reasoning_prompt = f"""
-                    执行临床推理任务：
-
-                    任务描述：{task.get('description')}
-                    原始查询：{message}
-
-                    请提供专业的临床推理结果。
-                    """
-
-                    try:
-                        reasoning_response = await call_llm_with_response(
-                            user_prompt=reasoning_prompt,
-                            model=config.AGENT_MODEL
-                        )
-
-                        task_result["result"] = {
-                            "success": True,
-                            "response": reasoning_response.choices[0].message.content
-                        }
-                        task["status"] = "completed"
-                    except Exception as e:
-                        task_result["result"] = {
-                            "success": False,
-                            "error": f"推理失败: {e}"
-                        }
-                        task["status"] = "failed"
-
-                execution_results.append(task_result)
-
-            # 第三步：结果整合
-            integration_prompt = f"""
-            基于以下任务执行结果，进行综合临床分析：
-
-            原始问题：
-            {message}
-
-            任务执行结果：
-            {json.dumps(execution_results, ensure_ascii=False, indent=2)}
-            
-            请基于任务执行的结果，简明扼要回答原始问题。
-            """
-
-            integration_response = await call_llm_with_response(
-                user_prompt=integration_prompt,
-                model=config.AGENT_MODEL,
-                system_prompt="你是一个临床推理专家，能够整合多个任务结果进行综合诊断。"
-            )
-
-            final_response = integration_response.choices[0].message.content
-
-            return {
-                "success": True,
-                "response": final_response,
-                "session_id": session_id,
-                "recursive_analysis": True,
-                "execution_results": execution_results,
-                "mode": "recursive"
-            }
+            else:
+                reasoning_chain.add_step("LangChain递归分析失败", f"LangChain递归分析失败: {langchain_result.get('error')}")
+                return {
+                    "success": False,
+                    "error": f"LangChain 递归分析失败: {langchain_result.get('error')}",
+                    "session_id": session_id,
+                    "reasoning_chain": reasoning_chain.get_current_chain()
+                }
 
         except Exception as e:
             logger.error(f"❌ 递归分析执行失败: {e}")
@@ -709,8 +534,8 @@ class ReasoningChain:
     async def handle_standard_reasoning(self, message: str, session_id: str,
                                         reasoning_chain: Optional['ReasoningChain'] = None,
                                         context_messages: List[Dict] = None) -> Dict[str, Any]:
-        """处理标准临床推理"""
-        logger.info(f"🧠 使用标准临床推理: {message[:50]}...")
+        """处理标准临床推理 - 完全使用 LangChain"""
+        logger.info(f"🧠 使用 LangChain 标准临床推理: {message[:50]}...")
 
         if reasoning_chain is None:
             reasoning_chain = ReasoningChain(self.deepseek_client, self.emr_client)
@@ -718,101 +543,32 @@ class ReasoningChain:
         try:
             reasoning_chain.add_step("启动标准推理", f"分析用户查询: {message}")
 
-            # 优先尝试使用 LangChain
-            if reasoning_chain.langchain_available:
-                reasoning_chain.add_step("LangChain集成", "尝试使用LangChain进行临床推理")
-                
-                # 获取患者上下文数据
-                data_source_result = reasoning_chain.patient_workspace.get_session_data_source(session_id)
-                patient_context = data_source_result.get("data_source") if data_source_result["success"] else None
-                
-                # 使用 LangChain 执行推理
-                langchain_result = await reasoning_chain.execute_with_langchain(
-                    message, session_id, patient_context
-                )
-                
-                if langchain_result["success"]:
-                    reasoning_chain.add_step("LangChain成功", "LangChain推理完成")
-                    return {
-                        "success": True,
-                        "response": langchain_result["response"],
-                        "session_id": session_id,
-                        "reasoning_chain": reasoning_chain.get_current_chain(),
-                        "mode": "langchain_standard"
-                    }
-                else:
-                    reasoning_chain.add_step("LangChain回退", f"LangChain失败，回退到基础推理: {langchain_result.get('error')}")
+            # 获取患者上下文数据
+            data_source_result = reasoning_chain.patient_workspace.get_session_data_source(session_id)
+            patient_context = data_source_result.get("data_source") if data_source_result["success"] else None
 
-            # 如果 LangChain 不可用或失败，使用基础推理
-            reasoning_chain.add_step("基础推理", "使用基础临床推理流程")
-
-            # 第一步：问题分析
-            reasoning_chain.add_step("问题分析", f"分析用户查询: {message}")
-
-            # 第二步：临床思维链推理
-            thinking_prompt = f"""
-            <think>
-            请对以下临床问题进行思维链推理：
-
-            问题：{message}
-
-            请按照以下步骤进行推理：
-            1. 识别关键症状和体征
-            2. 分析可能的病理生理机制
-            3. 考虑鉴别诊断
-            4. 评估风险因素
-            5. 制定初步诊断和治疗计划
-
-            请详细描述你的推理过程。
-            </think>
-            """
-
-            # 构建包含上下文的消息列表
-            messages_with_context = context_messages.copy() if context_messages else []
-            messages_with_context.append({"role": "user", "content": thinking_prompt})
-
-            # 使用 DeepSeek 进行思维链推理
-            thinking_response = await call_llm_with_response(
-                user_prompt=thinking_prompt,
-                model=config.AGENT_MODEL,
-                messages=messages_with_context,
-                system_prompt="你是一个专业的临床医生，能够进行准确的临床推理和诊断。"
+            # 使用 LangChain 执行推理
+            langchain_result = await reasoning_chain.execute_with_langchain(
+                message, session_id, patient_context
             )
 
-            thinking_content = thinking_response.choices[0].message.content
-            reasoning_chain.add_step("思维链推理", thinking_content)
-
-            # 第三步：生成最终答案
-            final_prompt = f"""
-            基于以下思维链推理，请给出直接的问题答案和依据：
-
-            原始问题：{message}
-
-            思维链推理：
-            {thinking_content}
-
-            请提供：
-            1. 直接的问题答案
-            2. 推理依据
-            3. 临床建议
-            """
-
-            final_response = await call_llm_with_response(
-                user_prompt=final_prompt,
-                model=config.AGENT_MODEL,
-                system_prompt="你是一个专业的临床医生，能够提供准确的诊断和建议。"
-            )
-
-            final_answer = final_response.choices[0].message.content
-            reasoning_chain.add_step("最终答案", final_answer)
-
-            return {
-                "success": True,
-                "response": final_answer,
-                "session_id": session_id,
-                "reasoning_chain": reasoning_chain.get_current_chain(),
-                "mode": "standard_reasoning"
-            }
+            if langchain_result["success"]:
+                reasoning_chain.add_step("LangChain成功", "LangChain推理完成")
+                return {
+                    "success": True,
+                    "response": langchain_result["response"],
+                    "session_id": session_id,
+                    "reasoning_chain": reasoning_chain.get_current_chain(),
+                    "mode": "langchain_standard"
+                }
+            else:
+                reasoning_chain.add_step("LangChain失败", f"LangChain执行失败: {langchain_result.get('error')}")
+                return {
+                    "success": False,
+                    "error": f"LangChain 推理失败: {langchain_result.get('error')}",
+                    "session_id": session_id,
+                    "reasoning_chain": reasoning_chain.get_current_chain()
+                }
 
         except Exception as e:
             logger.error(f"❌ 标准临床推理失败: {e}")

@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import sys
-from typing import Any
+from typing import Any, List, Dict
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -202,6 +202,11 @@ class LangChainReasoningChain:
         chain = prompt | llm_wrapper
         return chain
 
+        return chain
+
+
+
+
     def _create_recursive_analysis_chain(self):
         """创建递归分析链"""
         template = """
@@ -251,8 +256,35 @@ class LangChainReasoningChain:
             template=template
         )
 
-        def llm_wrapper(input_dict):
-            return {"reasoning": "标准推理结果"}
+        def llm_wrapper(input_data):
+            # 处理LangChain传递的数据
+            if hasattr(input_data, 'to_string'):
+                # 如果是PromptValue对象，转换为字符串
+                input_text = input_data.to_string()
+            elif isinstance(input_data, dict):
+                query = input_data.get("query", "")
+                session_id = input_data.get("session_id", "")
+                input_text = f"""
+                请进行临床推理分析：
+                
+                问题：{query}
+                会话ID：{session_id}
+                
+                请按照临床思维流程：
+                1. 症状识别
+                2. 鉴别诊断  
+                3. 风险评估
+                4. 建议提供
+                
+                请提供详细的临床推理结果。
+                """
+            else:
+                input_text = str(input_data)
+            
+            # 调用同步LLM方法
+            reasoning_result = self._call_llm_sync(input_text)
+            
+            return {"reasoning": reasoning_result}
 
         chain = prompt | llm_wrapper
         return chain
@@ -314,20 +346,31 @@ class LangChainReasoningChain:
     def _call_llm_sync(self, input_text: str) -> str:
         """同步调用 LLM（适配现有异步函数）"""
         try:
-            # 创建新的事件循环来运行异步函数
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-
-            # 调用现有的异步函数
-            response = loop.run_until_complete(
-                call_llm_with_response(
-                    user_prompt=input_text,
-                    model=config.AGENT_MODEL,
-                    temperature=0.1
+            # 检查是否已经有事件循环在运行
+            try:
+                loop = asyncio.get_running_loop()
+                # 如果有运行中的循环，使用run_in_executor
+                import concurrent.futures
+                with concurrent.futures.ThreadPoolExecutor() as executor:
+                    future = executor.submit(
+                        lambda: asyncio.run(
+                            call_llm_with_response(
+                                user_prompt=input_text,
+                                model=config.AGENT_MODEL,
+                                temperature=0.1
+                            )
+                        )
+                    )
+                    response = future.result()
+            except RuntimeError:
+                # 没有运行中的循环，创建新的
+                response = asyncio.run(
+                    call_llm_with_response(
+                        user_prompt=input_text,
+                        model=config.AGENT_MODEL,
+                        temperature=0.1
+                    )
                 )
-            )
-
-            loop.close()
 
             return response.choices[0].message.content
 
@@ -466,8 +509,7 @@ class LangChainReasoningChain:
                 "session_id": session_id
             }
 
-    async def _handle_recursive_analysis(self, user_query: str, session_id: str, context_messages: List[Dict]) -> Dict[
-        str, Any]:
+    async def _handle_recursive_analysis(self, user_query: str, session_id: str, context_messages: List[Dict]) -> Dict[str, Any]:
         """处理递归分析"""
         try:
             # 使用 LangChain 任务拆解链
@@ -505,8 +547,7 @@ class LangChainReasoningChain:
                 "session_id": session_id
             }
 
-    async def _handle_standard_reasoning(self, user_query: str, session_id: str, context_messages: List[Dict]) -> Dict[
-        str, Any]:
+    async def _handle_standard_reasoning(self, user_query: str, session_id: str, context_messages: List[Dict]) -> Dict[str, Any]:
         """处理标准推理"""
         try:
             # 获取患者上下文
@@ -514,7 +555,7 @@ class LangChainReasoningChain:
 
             # 构建增强的查询，包含患者上下文
             enhanced_query = user_query
-            if patient_context.get("success"):
+            if patient_context and patient_context.get("success"):
                 patient_info = patient_context["data_source"]
                 enhanced_query = f"""
                 患者上下文：
@@ -657,7 +698,7 @@ class LangChainReasoningChain:
             messages_with_context = context_messages.copy() if context_messages else []
 
             # 添加患者上下文
-            if patient_context.get("success"):
+            if patient_context and patient_context.get("success"):
                 context_msg = f"""
 当前患者上下文：
 - 患者ID: {patient_context['data_source'].get('patient_id', '未知')}
@@ -711,10 +752,14 @@ class LangChainReasoningChain:
                     tool_name = tool_call.function.name
 
                     try:
-                        tool_args = json.loads(tool_call.function.arguments)
+                        if tool_call.function.arguments and tool_call.function.arguments.strip():
+                            tool_args = json.loads(tool_call.function.arguments)
+                        else:
+                            logger.warning(f"⚠️  工具 {tool_name} 参数为空，使用默认参数")
+                            tool_args = {}
                     except json.JSONDecodeError:
                         logger.error(f"❌ 解析工具参数失败: {tool_call.function.arguments}")
-                        continue
+                        tool_args = {}
 
                     logger.info(f"  -> 调用工具: {tool_name} (参数: {tool_args})")
 
@@ -736,7 +781,7 @@ class LangChainReasoningChain:
 
                 # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
                 try:
-                    # 确保消息格式正确：assistant消息有tool_calls时，必须有对应的tool消息
+                    # 构建正确的消息格式：user -> assistant(with tool_calls) -> tool responses
                     final_messages = []
                     
                     # 添加原始用户消息
@@ -745,7 +790,7 @@ class LangChainReasoningChain:
                     # 添加assistant消息（包含tool_calls）
                     assistant_message = {
                         "role": "assistant",
-                        "content": response_message.content,
+                        "content": response_message.content or "",
                         "tool_calls": [
                             {
                                 "id": tc.id,
@@ -759,10 +804,25 @@ class LangChainReasoningChain:
                     }
                     final_messages.append(assistant_message)
                     
-                    # 添加所有tool响应消息
-                    for msg in messages_for_final_response:
-                        if msg.get("role") == "tool":
-                            final_messages.append(msg)
+                    # 添加所有tool响应消息，确保每个tool_call都有对应的响应
+                    for tool_call in tool_calls:
+                        # 在messages_for_final_response中找到对应的tool响应
+                        tool_response = None
+                        for msg in messages_for_final_response:
+                            if msg.get("role") == "tool" and msg.get("tool_call_id") == tool_call.id:
+                                tool_response = msg
+                                break
+                        
+                        if tool_response:
+                            final_messages.append(tool_response)
+                        else:
+                            # 如果没有找到对应的响应，添加一个默认响应
+                            final_messages.append({
+                                "tool_call_id": tool_call.id,
+                                "role": "tool",
+                                "name": tool_call.function.name,
+                                "content": "工具执行完成，但没有返回结果"
+                            })
                     
                     final_response = await call_llm_with_response(
                         user_prompt="请基于工具调用结果回答用户的问题",

@@ -134,13 +134,13 @@ class EMRService:
 
     @register_tool(
         name="get_patient_record",
-        description="获取患者完整病历信息",
+        description="根据患者ID获取患者完整病历信息。支持通过患者ID（如P001, P002, P005等）直接打开患者记录",
         input_schema={
             "type": "object",
             "properties": {
                 "patient_id": {
                     "type": "string",
-                    "description": "患者ID (例如: P001, P002)"
+                    "description": "患者ID (例如: P001, P002, P005)。当用户说'打开 P005'或类似表达时，应该提取P005作为patient_id参数"
                 }
             },
             "required": ["patient_id"]

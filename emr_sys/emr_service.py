@@ -516,6 +516,61 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
+    @register_tool(
+        name="get_consultation_template",
+        description="获取会诊申请单模版",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "template_type": {
+                    "type": "string",
+                    "description": "模版类型，目前仅支持'consultation'",
+                    "default": "consultation"
+                }
+            },
+            "required": []
+        }
+    )
+    async def get_consultation_template(self, arguments: dict) -> str:
+        """
+        获取会诊申请单模版
+        
+        Args:
+            arguments: 可包含template_type参数的字典
+            
+        Returns:
+            会诊申请单模版的JSON字符串
+        """
+        template_path = "emr_sys/data/templates/会诊申请单模版.md"
+        
+        try:
+            if not os.path.exists(template_path):
+                return json.dumps({
+                    "success": False,
+                    "error": f"模版文件不存在: {template_path}"
+                }, ensure_ascii=False)
+
+            with open(template_path, 'r', encoding='utf-8') as f:
+                template_content = f.read()
+
+            result = {
+                "success": True,
+                "template_type": "consultation",
+                "template_name": "会诊申请单模版",
+                "content": template_content,
+                "timestamp": datetime.now().isoformat(),
+                "message": "成功获取会诊申请单模版"
+            }
+
+            return json.dumps(result, ensure_ascii=False, indent=2)
+
+        except Exception as e:
+            logger.error(f"读取会诊申请单模版失败: {str(e)}")
+            return json.dumps({
+                "success": False,
+                "error": f"读取模版失败: {str(e)}"
+            }, ensure_ascii=False)
+
     def _get_active_alerts(self, patient_record: Dict) -> List[str]:
         """获取活跃警报"""
         alerts = []

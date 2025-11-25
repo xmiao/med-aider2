@@ -294,6 +294,9 @@ class LangChainReasoningChain:
 
         任务：{task}
         
+        重要：如果任务涉及会诊申请、转诊、多科室协作等需要填写会诊申请单的场景，
+        请首先获取会诊申请单模版，然后按照模版要求填写相关信息。
+        
         请返回JSON格式的任务拆解：
         {{
             "steps": [
@@ -317,7 +320,7 @@ class LangChainReasoningChain:
             return self._call_llm_sync(input_text)
 
         chain = prompt | llm_wrapper | JsonOutputParser()
-        return chain
+
 
     def _create_integration_chain(self):
         """创建结果整合链"""

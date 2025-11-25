@@ -9,6 +9,7 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from src.agents.emr_client import EMRHTTPClient
+from src.agents.patient_workspace import PatientWorkspace
 
 from src.core.config import config
 from src.utils.helpers import *
@@ -25,13 +26,15 @@ class ReasoningChain:
         self.current_step = 0
         self.deepseek_client = deepseek_client
         self.emr_client = emr_client
+        self.patient_workspace = PatientWorkspace(emr_client)
 
         # 简单指令映射
         self.simple_commands = {
             "清除记忆": "clear_memory",
             "重置会话": "clear_memory",
             "查看患者信息": "get_patient_info",
-            "查看推理链": "get_reasoning_chain"
+            "查看推理链": "get_reasoning_chain",
+            "打开患者": "open_patient"
         }
 
         # 工具调用关键词
@@ -142,14 +145,22 @@ class ReasoningChain:
         reasoning_chain.add_step("策略分析", f"确定处理策略: {strategy}")
 
         if strategy == "simple_command":
-            reasoning_chain.add_step("执行指令", f"执行简单指令: {strategy_data.get('instruction')}")
-            return {
-                "success": True,
-                "response": f"执行指令: {strategy_data.get('instruction')}",
-                "session_id": session_id,
-                "mode": "command",
-                "reasoning_chain": reasoning_chain.get_current_chain()
-            }
+            instruction = strategy_data.get('instruction')
+            reasoning_chain.add_step("执行指令", f"执行简单指令: {instruction}")
+            
+            # 处理患者工作空间相关指令
+            if instruction == "open_patient":
+                return await self._handle_open_patient(user_query, session_id, reasoning_chain)
+            elif instruction == "get_patient_info":
+                return await self._handle_get_patient_info(user_query, session_id, reasoning_chain)
+            else:
+                return {
+                    "success": True,
+                    "response": f"执行指令: {instruction}",
+                    "session_id": session_id,
+                    "mode": "command",
+                    "reasoning_chain": reasoning_chain.get_current_chain()
+                }
 
         elif strategy == "tool_call":
             reasoning_chain.add_step("工具调用", "启动工具调用流程")
@@ -624,6 +635,176 @@ class ReasoningChain:
                 "error": f"标准临床推理失败: {e}",
                 "session_id": session_id
             }
+
+    async def _handle_open_patient(self, user_query: str, session_id: str, 
+                                  reasoning_chain: 'ReasoningChain') -> Dict[str, Any]:
+        """处理打开患者指令"""
+        try:
+            # 从查询中提取患者ID
+            patient_id = self._extract_patient_id(user_query)
+            if not patient_id:
+                return {
+                    "success": False,
+                    "error": "无法从查询中识别患者ID，请使用格式：打开 P001 或 打开患者 P001",
+                    "session_id": session_id
+                }
+
+            reasoning_chain.add_step("打开患者", f"尝试打开患者: {patient_id}")
+            
+            # 使用患者工作空间打开患者
+            result = await self.patient_workspace.open_patient(patient_id, session_id)
+            
+            if result["success"]:
+                reasoning_chain.add_step("患者打开成功", 
+                                       f"成功打开患者 {result['patient_name']}，加载 {len(result['data_sources'])} 个数据源")
+                
+                # 获取患者数据源用于后续推理
+                data_source = self.patient_workspace.get_session_data_source(session_id)
+                
+                return {
+                    "success": True,
+                    "response": result["message"],
+                    "session_id": session_id,
+                    "patient_id": patient_id,
+                    "patient_name": result["patient_name"],
+                    "data_sources": result["data_sources"],
+                    "data_source": data_source.get("data_source") if data_source["success"] else None,
+                    "mode": "patient_workspace",
+                    "reasoning_chain": reasoning_chain.get_current_chain()
+                }
+            else:
+                reasoning_chain.add_step("患者打开失败", f"打开患者失败: {result.get('error', '未知错误')}")
+                return {
+                    "success": False,
+                    "error": result.get("error", "打开患者失败"),
+                    "session_id": session_id,
+                    "reasoning_chain": reasoning_chain.get_current_chain()
+                }
+
+        except Exception as e:
+            logger.error(f"❌ 处理打开患者指令失败: {e}")
+            reasoning_chain.add_step("指令处理失败", f"处理打开患者指令失败: {e}")
+            return {
+                "success": False,
+                "error": f"处理打开患者指令失败: {e}",
+                "session_id": session_id,
+                "reasoning_chain": reasoning_chain.get_current_chain()
+            }
+
+    async def _handle_get_patient_info(self, user_query: str, session_id: str,
+                                      reasoning_chain: 'ReasoningChain') -> Dict[str, Any]:
+        """处理获取患者信息指令"""
+        try:
+            reasoning_chain.add_step("获取患者信息", "从患者工作空间获取当前患者信息")
+            
+            # 获取会话数据源
+            data_source_result = self.patient_workspace.get_session_data_source(session_id)
+            
+            if not data_source_result["success"]:
+                reasoning_chain.add_step("获取患者信息失败", "当前会话没有打开的患者")
+                return {
+                    "success": False,
+                    "error": "当前会话没有打开的患者，请先使用'打开患者'指令",
+                    "session_id": session_id,
+                    "reasoning_chain": reasoning_chain.get_current_chain()
+                }
+
+            data_source = data_source_result["data_source"]
+            reasoning_chain.add_step("患者信息获取成功", 
+                                   f"获取到患者 {data_source['patient_name']} 的信息")
+            
+            # 构建患者信息摘要
+            patient_info = self._format_patient_info(data_source)
+            
+            return {
+                "success": True,
+                "response": patient_info,
+                "session_id": session_id,
+                "patient_id": data_source["patient_id"],
+                "patient_name": data_source["patient_name"],
+                "data_source": data_source,
+                "mode": "patient_info",
+                "reasoning_chain": reasoning_chain.get_current_chain()
+            }
+
+        except Exception as e:
+            logger.error(f"❌ 处理获取患者信息指令失败: {e}")
+            reasoning_chain.add_step("指令处理失败", f"处理获取患者信息指令失败: {e}")
+            return {
+                "success": False,
+                "error": f"处理获取患者信息指令失败: {e}",
+                "session_id": session_id,
+                "reasoning_chain": reasoning_chain.get_current_chain()
+            }
+
+    def _extract_patient_id(self, user_query: str) -> Optional[str]:
+        """从用户查询中提取患者ID"""
+        # 支持多种格式：打开 P001、打开患者P001、查看P001等
+        import re
+        
+        # 匹配患者ID模式：P后跟数字
+        patterns = [
+            r'打开\s*患者?\s*([Pp]\d+)',
+            r'查看\s*患者?\s*([Pp]\d+)',
+            r'搜索\s*患者?\s*([Pp]\d+)',
+            r'([Pp]\d+)'
+        ]
+        
+        for pattern in patterns:
+            match = re.search(pattern, user_query, re.IGNORECASE)
+            if match:
+                patient_id = match.group(1).upper()  # 统一转为大写
+                return patient_id
+        
+        return None
+
+    def _format_patient_info(self, data_source: Dict[str, Any]) -> str:
+        """格式化患者信息为可读文本"""
+        basic_info = data_source.get("basic_info", {})
+        clinical_data = data_source.get("clinical_data", {})
+        current_status = data_source.get("current_status", {})
+        
+        info_lines = [
+            f"👤 患者基本信息:",
+            f"   - 姓名: {basic_info.get('name', '未知')}",
+            f"   - 年龄: {basic_info.get('age', '未知')}",
+            f"   - 性别: {basic_info.get('gender', '未知')}",
+            f"   - 患者ID: {basic_info.get('patient_id', '未知')}",
+            "",
+            f"🏥 当前就诊情况:"
+        ]
+        
+        # 添加当前就诊信息
+        current_visit = current_status.get("current_visit", {})
+        if current_visit:
+            info_lines.extend([
+                f"   - 主诉: {current_visit.get('chief_complaint', '无')}",
+                f"   - 症状: {', '.join(current_visit.get('symptoms', []))}",
+                f"   - 严重程度: {current_visit.get('severity', '未知')}"
+            ])
+        
+        # 添加医疗史摘要
+        medical_history = clinical_data.get("medical_history", {})
+        if medical_history:
+            info_lines.extend([
+                "",
+                f"📋 医疗史摘要:",
+                f"   - 慢性病: {', '.join(medical_history.get('chronic_conditions', []))}",
+                f"   - 过敏史: {', '.join(medical_history.get('allergies', []))}",
+                f"   - 用药: {', '.join(medical_history.get('medications', []))}"
+            ])
+        
+        # 添加诊断信息
+        assessment = clinical_data.get("assessment", {})
+        if assessment:
+            info_lines.extend([
+                "",
+                f"🔍 诊断信息:",
+                f"   - 主要诊断: {assessment.get('primary_diagnosis', '未知')}",
+                f"   - 严重程度: {assessment.get('severity', '未知')}"
+            ])
+        
+        return "\n".join(info_lines)
 
     async def execute_clinical_dialogue(self, message: str, session_id: str = "default",
                                         context_messages: List[Dict] = None) -> Dict[str, Any]:

@@ -1,13 +1,27 @@
 {
   "patient_id": "P002",
-  "name": "曾丽",
+  "name": "曾小强",
   "age": 68,
   "gender": "female",
   "medical_history": {
-    "chronic_conditions": ["冠心病", "高血压", "骨质疏松"],
-    "allergies": ["磺胺类药物"],
-    "surgeries": ["冠状动脉搭桥术(2018年)", "胆囊切除术(2005年)"],
-    "medications": ["阿司匹林 100mg qd", "阿托伐他汀 20mg qd", "氨氯地平 5mg qd", "钙片 600mg qd"],
+    "chronic_conditions": [
+      "冠心病",
+      "高血压",
+      "骨质疏松"
+    ],
+    "allergies": [
+      "磺胺类药物"
+    ],
+    "surgeries": [
+      "冠状动脉搭桥术(2018年)",
+      "胆囊切除术(2005年)"
+    ],
+    "medications": [
+      "阿司匹林 100mg qd",
+      "阿托伐他汀 20mg qd",
+      "氨氯地平 5mg qd",
+      "钙片 600mg qd"
+    ],
     "family_history": {
       "father": "心肌梗死(65岁)",
       "mother": "高血压、骨质疏松"

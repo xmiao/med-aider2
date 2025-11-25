@@ -4,10 +4,20 @@
   "age": 45,
   "gender": "male",
   "medical_history": {
-    "chronic_conditions": ["高血压", "2型糖尿病"],
-    "allergies": ["青霉素"],
-    "surgeries": ["阑尾切除术(2015年)"],
-    "medications": ["二甲双胍 500mg bid", "赖诺普利 10mg qd"],
+    "chronic_conditions": [
+      "高血压",
+      "2型糖尿病"
+    ],
+    "allergies": [
+      "青霉素"
+    ],
+    "surgeries": [
+      "阑尾切除术(2015年)"
+    ],
+    "medications": [
+      "二甲双胍 500mg bid",
+      "赖诺普利 10mg qd"
+    ],
     "family_history": {
       "father": "高血压、冠心病",
       "mother": "糖尿病"

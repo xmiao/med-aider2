@@ -353,7 +353,11 @@ class LangChainReasoningChain:
         # 2. 检查是否需要工具调用
         is_tool_call = (
                 any(keyword in message_lower for keyword in self.tool_keywords) or
-                (len(message.strip()) <= 10 and any(char in message for char in ['打开', '查看', '搜索'])) or
+                '打开' in message_lower or
+                '查看' in message_lower or
+                '搜索' in message_lower or
+                '获取' in message_lower or
+                (len(message.strip()) <= 10 and any(char in message for char in ['P', 'p']) and any(char.isdigit() for char in message)) or
                 (len(message.strip()) <= 5 and not any(
                     keyword in message_lower for keyword in ['症状', '诊断', '治疗', '检查']))
         )
@@ -732,10 +736,38 @@ class LangChainReasoningChain:
 
                 # 步骤 D: 让 DeepSeek 根据工具结果生成最终答案
                 try:
+                    # 确保消息格式正确：assistant消息有tool_calls时，必须有对应的tool消息
+                    final_messages = []
+                    
+                    # 添加原始用户消息
+                    final_messages.append({"role": "user", "content": user_query})
+                    
+                    # 添加assistant消息（包含tool_calls）
+                    assistant_message = {
+                        "role": "assistant",
+                        "content": response_message.content,
+                        "tool_calls": [
+                            {
+                                "id": tc.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.function.name,
+                                    "arguments": tc.function.arguments
+                                }
+                            } for tc in tool_calls
+                        ]
+                    }
+                    final_messages.append(assistant_message)
+                    
+                    # 添加所有tool响应消息
+                    for msg in messages_for_final_response:
+                        if msg.get("role") == "tool":
+                            final_messages.append(msg)
+                    
                     final_response = await call_llm_with_response(
                         user_prompt="请基于工具调用结果回答用户的问题",
                         model=config.AGENT_MODEL,
-                        messages=messages_for_final_response
+                        messages=final_messages
                     )
                     final_answer = final_response.choices[0].message.content
 

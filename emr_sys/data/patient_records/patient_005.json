@@ -1,0 +1,98 @@
+{
+  "patient_id": "P005",
+  "name": "佘以成",
+  "age": 65,
+  "gender": "male",
+  "medical_history": {
+    "chronic_conditions": [
+      "鼻咽恶性黑色素瘤(2016年)"
+    ],
+    "allergies": [
+      "无已知药物过敏"
+    ],
+    "surgeries": [
+      "质子重离子治疗(2016年)"
+    ],
+    "medications": [
+      "无长期用药"
+    ],
+    "family_history": {
+      "father": "不详",
+      "mother": "不详"
+    }
+  },
+  "current_visit": {
+    "chief_complaint": "吞咽梗阻2月",
+    "symptoms": [
+      "吞咽梗阻",
+      "咽部异物感",
+      "双颈部肿块",
+      "无声音嘶哑",
+      "无呼吸不畅",
+      "无咽痛"
+    ],
+    "onset": "2月前",
+    "duration": "2月",
+    "severity": "中度至重度",
+    "vital_signs": {
+      "temperature": "36.8°C",
+      "blood_pressure": "135/85 mmHg",
+      "heart_rate": "78 bpm",
+      "respiratory_rate": "16 rpm",
+      "oxygen_saturation": "98%"
+    },
+    "physical_exam": {
+      "oral_cavity": "舌根黑褐色圆形肿物",
+      "pharynx": "喉咽后壁较大黑褐色肿物、累及左侧梨状窝",
+      "neck": "左侧颏下三角、右侧下颌下三角、锁骨上三角圆形肿块"
+    },
+    "lab_results": {
+      "laryngoscopy": "舌根偏左侧孤立黑褐色肿物，会厌光滑，双披裂光滑，双室带光滑，双声带光滑、活动好，双梨状窝光滑、无积液。喉咽后壁较大黑褐色肿物、不平整、累及左梨状窝。",
+      "nbi_laryngoscopy": "左侧口咽侧后壁、舌根正中及右侧孤立黑褐色肿物，会厌舌面淋巴组织、喉面散在黑褐色小肿物，左披裂光滑，右披会皱襞外侧及右梨状窝后壁黑褐色小肿物，双室带光滑，双声带光滑、活动好。喉咽后壁较大黑褐色肿物、不平整、累及左侧梨状窝。NBI模式下未见明显异常扩张。",
+      "enhanced_ct": "喉咽后壁区肿块占位，舌根偏左侧局部软组织略增厚，结合病史，考虑恶性黑素瘤复发，伴左侧颏下、右侧颌下、双侧中下颈部淋巴结转移，扫及上纵隔稍大淋巴结。",
+      "pet_ct": "新见喉咽后壁恶性肿瘤（恶性黑色素瘤？），伴右侧颌下、左侧颏下、双下颈部、气管前、左侧锁骨区及上纵隔多发淋巴结转移可能大，FDG高代谢。鼻咽黑色素瘤放疗后，鼻咽局部目前未见明显FDG代谢异常增高灶。"
+    }
+  },
+  "assessment": {
+    "primary_diagnosis": "喉咽后壁恶性黑色素瘤复发伴多发淋巴结转移",
+    "differential_diagnosis": [
+      "喉咽鳞状细胞癌",
+      "淋巴瘤",
+      "转移性肿瘤"
+    ],
+    "severity": "晚期，需要积极治疗"
+  },
+  "treatment_plan": {
+    "procedures": [
+      "手术治疗：咽喉肿物切除术",
+      "颈部淋巴结清扫术",
+      "术后病理检查"
+    ],
+    "consultations": [
+      "肿瘤科会诊",
+      "放疗科会诊",
+      "病理科会诊"
+    ],
+    "admission": "收入耳鼻喉科病房",
+    "monitoring": "密切观察呼吸、吞咽功能变化，监测淋巴结转移情况"
+  },
+  "emr_context": {
+    "current_page": "住院病历",
+    "page_sections": [
+      "主诉与现病史",
+      "体格检查",
+      "影像学检查",
+      "内镜检查",
+      "初步诊断",
+      "治疗计划"
+    ],
+    "active_tab": "影像学检查",
+    "recent_activities": [
+      "喉窥镜检查",
+      "喉窄带成像检查",
+      "增强CT检查",
+      "PET-CT检查",
+      "入院评估"
+    ]
+  }
+}

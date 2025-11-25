@@ -449,6 +449,12 @@ class PatientWorkspace:
 # 全局患者工作空间实例
 patient_workspace_instance = PatientWorkspace()
 
+# 导入操作工具
+from .patient_workspace_tools import PatientWorkspaceTools, get_patient_workspace_tools
+
+# 为全局实例创建操作工具
+patient_workspace_tools = PatientWorkspaceTools(patient_workspace_instance)
+
 
 async def test_patient_workspace():
     """测试患者工作空间功能"""

@@ -3,7 +3,7 @@ import json
 import logging
 import os
 import sys
-from typing import Any
+from typing import Any, List, Dict, Optional
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -14,6 +14,12 @@ from src.agents.patient_workspace import PatientWorkspace
 from src.core.config import config
 from src.utils.helpers import *
 from src.agents.llm_instance import call_llm_with_response, deepseek_client
+
+# LangChain 集成
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_openai import ChatOpenAI
+LANGCHAIN_AVAILABLE = True
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +33,11 @@ class ReasoningChain:
         self.deepseek_client = deepseek_client
         self.emr_client = emr_client
         self.patient_workspace = PatientWorkspace(emr_client)
+
+        # 初始化 LangChain 组件
+        self.langchain_available = LANGCHAIN_AVAILABLE
+        self.langchain_chain = None
+        self._initialize_langchain()
 
         # 简单指令映射
         self.simple_commands = {
@@ -67,6 +78,153 @@ class ReasoningChain:
         """获取时间戳"""
         from datetime import datetime
         return datetime.now().isoformat()
+
+    def _initialize_langchain(self):
+        """初始化 LangChain 组件"""
+        if not self.langchain_available:
+            logger.info("⚠️ LangChain 不可用，使用基础推理功能")
+            return
+
+        try:
+            # 创建 LangChain 提示模板
+            clinical_prompt_template = ChatPromptTemplate.from_messages([
+                ("system", """你是一个专业的临床医生，具有丰富的医学知识和临床经验。
+                请基于患者数据和临床推理，提供准确、专业的医学建议。
+
+                患者数据上下文:
+                {patient_context}
+
+                请按照以下步骤进行推理：
+                1. 分析症状和体征
+                2. 考虑鉴别诊断
+                3. 评估风险因素
+                4. 提供诊断建议
+                5. 制定治疗计划"""),
+                ("human", "{user_query}")
+            ])
+
+            # 创建 LangChain 链
+            if hasattr(config, 'AGENT_MODEL'):
+                # 使用配置中的模型
+                llm = ChatOpenAI(
+                    model=config.AGENT_MODEL,
+                    temperature=0.1,
+                    max_tokens=2000
+                )
+            else:
+                # 默认模型
+                llm = ChatOpenAI(
+                    model="gpt-3.5-turbo",
+                    temperature=0.1,
+                    max_tokens=2000
+                )
+
+            # 构建 LangChain
+            self.langchain_chain = clinical_prompt_template | llm | StrOutputParser()
+            
+            logger.info("✅ LangChain 初始化成功")
+
+        except Exception as e:
+            logger.error(f"❌ LangChain 初始化失败: {e}")
+            self.langchain_available = False
+
+    async def execute_with_langchain(self, user_query: str, session_id: str = "default", 
+                                   patient_context: Dict[str, Any] = None) -> Dict[str, Any]:
+        """使用 LangChain 执行临床推理"""
+        if not self.langchain_available or not self.langchain_chain:
+            return {
+                "success": False,
+                "error": "LangChain 不可用",
+                "session_id": session_id
+            }
+
+        try:
+            self.add_step("LangChain推理", f"使用LangChain处理查询: {user_query}")
+
+            # 准备患者上下文
+            context_data = patient_context or {}
+            if not context_data:
+                # 尝试从患者工作空间获取上下文
+                data_source_result = self.patient_workspace.get_session_data_source(session_id)
+                if data_source_result["success"]:
+                    context_data = data_source_result["data_source"]
+
+            # 构建上下文字符串
+            context_str = self._format_patient_context_for_langchain(context_data)
+
+            # 执行 LangChain
+            response = await self.langchain_chain.ainvoke({
+                "user_query": user_query,
+                "patient_context": context_str
+            })
+
+            self.add_step("LangChain响应", f"获得LangChain响应: {response[:100]}...")
+
+            return {
+                "success": True,
+                "response": response,
+                "session_id": session_id,
+                "mode": "langchain",
+                "reasoning_chain": self.get_current_chain()
+            }
+
+        except Exception as e:
+            logger.error(f"❌ LangChain 执行失败: {e}")
+            self.add_step("LangChain错误", f"LangChain执行失败: {e}")
+            return {
+                "success": False,
+                "error": f"LangChain 执行失败: {e}",
+                "session_id": session_id,
+                "reasoning_chain": self.get_current_chain()
+            }
+
+    def _format_patient_context_for_langchain(self, patient_data: Dict[str, Any]) -> str:
+        """格式化患者数据为 LangChain 可用的上下文"""
+        if not patient_data:
+            return "无患者数据"
+
+        context_parts = []
+
+        # 基本信息
+        basic_info = patient_data.get("basic_info", {})
+        if basic_info:
+            context_parts.append(f"基本信息:")
+            context_parts.append(f"- 姓名: {basic_info.get('name', '未知')}")
+            context_parts.append(f"- 年龄: {basic_info.get('age', '未知')}")
+            context_parts.append(f"- 性别: {basic_info.get('gender', '未知')}")
+
+        # 临床数据
+        clinical_data = patient_data.get("clinical_data", {})
+        if clinical_data:
+            context_parts.append(f"临床数据:")
+            
+            medical_history = clinical_data.get("medical_history", {})
+            if medical_history:
+                context_parts.append(f"- 慢性病: {', '.join(medical_history.get('chronic_conditions', []))}")
+                context_parts.append(f"- 过敏史: {', '.join(medical_history.get('allergies', []))}")
+                context_parts.append(f"- 用药: {', '.join(medical_history.get('medications', []))}")
+
+            assessment = clinical_data.get("assessment", {})
+            if assessment:
+                context_parts.append(f"- 主要诊断: {assessment.get('primary_diagnosis', '未知')}")
+                context_parts.append(f"- 严重程度: {assessment.get('severity', '未知')}")
+
+        # 当前状态
+        current_status = patient_data.get("current_status", {})
+        if current_status:
+            context_parts.append(f"当前状态:")
+            
+            current_visit = current_status.get("current_visit", {})
+            if current_visit:
+                context_parts.append(f"- 主诉: {current_visit.get('chief_complaint', '无')}")
+                context_parts.append(f"- 症状: {', '.join(current_visit.get('symptoms', []))}")
+                
+                vital_signs = current_visit.get("vital_signs", {})
+                if vital_signs:
+                    context_parts.append(f"- 生命体征: 体温 {vital_signs.get('temperature', '未知')}, "
+                                       f"血压 {vital_signs.get('blood_pressure', '未知')}")
+
+        return "\n".join(context_parts) if context_parts else "无有效的患者数据"
 
     def analyze_user_query_for_strategy(self, message: str, session_id: str) -> Dict[str, Any]:
         """分析用户查询，决定处理策略"""
@@ -559,6 +717,34 @@ class ReasoningChain:
 
         try:
             reasoning_chain.add_step("启动标准推理", f"分析用户查询: {message}")
+
+            # 优先尝试使用 LangChain
+            if reasoning_chain.langchain_available:
+                reasoning_chain.add_step("LangChain集成", "尝试使用LangChain进行临床推理")
+                
+                # 获取患者上下文数据
+                data_source_result = reasoning_chain.patient_workspace.get_session_data_source(session_id)
+                patient_context = data_source_result.get("data_source") if data_source_result["success"] else None
+                
+                # 使用 LangChain 执行推理
+                langchain_result = await reasoning_chain.execute_with_langchain(
+                    message, session_id, patient_context
+                )
+                
+                if langchain_result["success"]:
+                    reasoning_chain.add_step("LangChain成功", "LangChain推理完成")
+                    return {
+                        "success": True,
+                        "response": langchain_result["response"],
+                        "session_id": session_id,
+                        "reasoning_chain": reasoning_chain.get_current_chain(),
+                        "mode": "langchain_standard"
+                    }
+                else:
+                    reasoning_chain.add_step("LangChain回退", f"LangChain失败，回退到基础推理: {langchain_result.get('error')}")
+
+            # 如果 LangChain 不可用或失败，使用基础推理
+            reasoning_chain.add_step("基础推理", "使用基础临床推理流程")
 
             # 第一步：问题分析
             reasoning_chain.add_step("问题分析", f"分析用户查询: {message}")

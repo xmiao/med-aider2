@@ -94,6 +94,10 @@ class LangChainReasoningChain:
         # 递归分析关键词
         self.recursive_keywords = ["多个", "复杂", "详细", "全面", "系统", "分步骤", "多方面"]
 
+        # 会诊申请关键词
+        self.consultation_keywords = ["会诊", "转诊", "申请", "consultation", "referral"]
+
+
     def _init_langchain_components(self):
         """初始化 LangChain 组件 - 使用最佳实践"""
 
@@ -322,6 +326,8 @@ class LangChainReasoningChain:
         chain = prompt | llm_wrapper | JsonOutputParser()
 
 
+
+
     def _create_integration_chain(self):
         """创建结果整合链"""
         template = """
@@ -448,7 +454,19 @@ class LangChainReasoningChain:
                 "strategy": "recursive"
             }
 
-        # 4. 默认使用标准临床推理
+        # 4. 检查是否是会诊申请相关查询
+        is_consultation_request = any(keyword in message_lower for keyword in self.consultation_keywords)
+        
+        if is_consultation_request:
+            return {
+                "success": True,
+                "response": "📋 检测到会诊申请需求，启动会诊申请流程",
+                "instruction": "consultation_request",
+                "session_id": session_id,
+                "strategy": "recursive"  # 会诊申请需要递归分析来获取模版和填写信息
+            }
+
+        # 5. 默认使用标准临床推理
         return {
             "success": True,
             "response": "🧠 使用标准临床推理",

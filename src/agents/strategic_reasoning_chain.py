@@ -69,7 +69,7 @@ class StrategicReasoningChain:
         
         try:
             # 步骤1: 选择合适的策略
-            strategy = strategy_factory.select_strategy(
+            strategy = await strategy_factory.select_strategy(
                 message, 
                 emr_client=self.emr_client, 
                 patient_workspace=self.patient_workspace

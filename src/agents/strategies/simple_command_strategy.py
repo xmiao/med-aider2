@@ -149,8 +149,14 @@ class SimpleCommandStrategy(BaseStrategy):
         for cmd_key, cmd_action in self.command_mappings.items():
             if cmd_key in query_lower:
                 return cmd_action
+        
+        # 检查患者操作命令
+        if query_lower.startswith("打开") or query_lower.startswith("open"):
+            return "patient_open"
+        elif query_lower.startswith("查看") or query_lower.startswith("获取") or query_lower.startswith("搜索"):
+            return "patient_info"
                 
-        return None
+
 
     async def _execute_command(self, command: str, original_query: str, session_id: str) -> StrategyResult:
         """

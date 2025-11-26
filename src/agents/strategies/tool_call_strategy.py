@@ -330,6 +330,9 @@ class ToolCallStrategy(BaseStrategy):
                 },
             ]
             
+            patient_opened = False
+            patient_id = None
+            
             for tool_call in tool_calls:
                 tool_name = tool_call.function.name
                 
@@ -348,6 +351,28 @@ class ToolCallStrategy(BaseStrategy):
                 try:
                     result = await self.emr_client.call_tool(tool_name, tool_args)
                     tool_result_content = json.dumps(result, ensure_ascii=False, indent=2)
+                    
+                    # 如果是打开患者的工具，需要更新患者工作空间
+                    if tool_name in ["get_patient_record", "open_patient_record"] and self.patient_workspace:
+                        try:
+                            result_data = json.loads(tool_result_content)
+                            if result_data.get("success"):
+                                if tool_name == "get_patient_record":
+                                    patient_id = tool_args.get("patient_id")
+                                else:  # open_patient_record
+                                    patient_id = result_data.get("patient_record", {}).get("record", {}).get("patient_id")
+                                
+                                if patient_id:
+                                    # 打开患者并更新工作空间
+                                    workspace_result = await self.patient_workspace.open_patient(patient_id, session_id)
+                                    if workspace_result["success"]:
+                                        patient_opened = True
+                                        self.logger.info(f"✅ 已在工作空间中打开患者: {patient_id}")
+                                    else:
+                                        self.logger.warning(f"⚠️ 工作空间打开患者失败: {workspace_result.get('error')}")
+                        except Exception as workspace_error:
+                            self.logger.error(f"❌ 更新患者工作空间失败: {workspace_error}")
+                    
                 except Exception as e:
                     tool_result_content = f"工具执行出错: {e}"
                 
@@ -402,12 +427,26 @@ class ToolCallStrategy(BaseStrategy):
                         "content": "工具执行完成，但没有返回结果"
                     })
             
+            # 构建增强的提示，包含患者工作空间信息
+            enhanced_prompt = "请基于工具调用结果回答用户的问题"
+            if patient_opened and self.patient_workspace:
+                try:
+                    patient_context = await self._get_patient_context(session_id)
+                    if patient_context and patient_context.get("success"):
+                        enhanced_prompt += f"\n\n当前患者上下文：\n{json.dumps(patient_context['data_source'], ensure_ascii=False, indent=2)}"
+                except Exception as e:
+                    self.logger.warning(f"⚠️ 获取患者上下文失败: {e}")
+            
             final_response = await call_llm_with_response(
-                user_prompt="请基于工具调用结果回答用户的问题",
+                user_prompt=enhanced_prompt,
                 model=config.AGENT_MODEL,
                 messages=final_messages
             )
             final_answer = final_response.choices[0].message.content
+            
+            # 如果成功打开了患者，在响应中添加提示
+            if patient_opened:
+                final_answer = f"✅ **患者已成功打开，工作空间已更新**\n\n{final_answer}"
             
             return self._create_result(
                 success=True,
@@ -416,6 +455,8 @@ class ToolCallStrategy(BaseStrategy):
                 data={
                     "tools_used": [tc.function.name for tc in tool_calls],
                     "raw_tool_results": [msg["content"] for msg in messages_for_final_response if msg.get("role") == "tool"],
+                    "patient_opened": patient_opened,
+                    "patient_id": patient_id,
                     "mode": "emr_api"
                 }
             )
@@ -428,3 +469,4 @@ class ToolCallStrategy(BaseStrategy):
                 session_id=session_id,
                 error=f"工具调用执行失败: {e}"
             )
+

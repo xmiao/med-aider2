@@ -93,6 +93,9 @@ class PatientWorkspace:
             # 5. 记录数据源
             data_sources = self._extract_data_sources(patient_data)
             
+            # 6. 增强患者数据，添加临床推理支持
+            await self._enhance_patient_data_for_clinical_reasoning(patient_data)
+            
             logger.info(f"✅ 成功打开患者 {patient_id}，加载 {len(data_sources)} 个数据源")
             
             return {
@@ -102,7 +105,8 @@ class PatientWorkspace:
                 "data_sources": data_sources,
                 "last_updated": patient_data.last_updated,
                 "session_id": session_id,
-                "message": f"已成功打开患者 {patient_data.name} 的数据空间"
+                "message": f"已成功打开患者 {patient_data.name} 的数据空间",
+                "clinical_context": self._get_clinical_context_summary(patient_data)
             }
 
         except Exception as e:
@@ -444,6 +448,270 @@ class PatientWorkspace:
             "active_sessions": list(self.session_contexts.keys()),
             "total_patients": len(self.patient_cache)
         }
+
+    async def _enhance_patient_data_for_clinical_reasoning(self, patient_data: PatientData):
+        """
+        为临床推理增强患者数据
+        
+        Args:
+            patient_data: 患者数据
+        """
+        try:
+            # 添加临床推理所需的增强信息
+            enhanced_data = {
+                "clinical_summary": self._generate_clinical_summary(patient_data),
+                "risk_factors": self._extract_risk_factors(patient_data),
+                "key_findings": self._extract_key_findings(patient_data),
+                "consultation_needs": self._assess_consultation_needs(patient_data),
+                "urgency_level": self._assess_urgency_level(patient_data)
+            }
+            
+            # 将增强数据添加到EMR上下文中
+            if not hasattr(patient_data, 'enhanced_context'):
+                patient_data.enhanced_context = {}
+            patient_data.enhanced_context.update(enhanced_data)
+            
+            logger.info(f"✅ 已为患者 {patient_data.patient_id} 增强临床推理数据")
+            
+        except Exception as e:
+            logger.error(f"❌ 增强患者数据失败: {e}")
+
+    def _generate_clinical_summary(self, patient_data: PatientData) -> str:
+        """
+        生成临床摘要
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            临床摘要字符串
+        """
+        try:
+            summary_parts = []
+            
+            # 基础信息
+            summary_parts.append(f"患者{patient_data.name}，{patient_data.age}岁，{patient_data.gender}性")
+            
+            # 主诉
+            chief_complaint = patient_data.current_visit.get("chief_complaint", "")
+            if chief_complaint:
+                summary_parts.append(f"主诉：{chief_complaint}")
+            
+            # 主要诊断
+            primary_diagnosis = patient_data.assessment.get("primary_diagnosis", "")
+            if primary_diagnosis:
+                summary_parts.append(f"诊断：{primary_diagnosis}")
+            
+            # 关键症状
+            symptoms = patient_data.current_visit.get("symptoms", [])
+            if symptoms:
+                summary_parts.append(f"症状：{', '.join(symptoms[:3])}")  # 只显示前3个症状
+            
+            # 治疗计划要点
+            procedures = patient_data.treatment_plan.get("procedures", [])
+            if procedures:
+                summary_parts.append(f"治疗：{', '.join(procedures[:2])}")  # 只显示前2个治疗
+            
+            return "；".join(summary_parts)
+            
+        except Exception as e:
+            logger.error(f"❌ 生成临床摘要失败: {e}")
+            return f"患者{patient_data.name}的临床信息"
+
+    def _extract_risk_factors(self, patient_data: PatientData) -> List[str]:
+        """
+        提取风险因素
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            风险因素列表
+        """
+        risk_factors = []
+        
+        try:
+            # 年龄相关风险
+            if patient_data.age >= 65:
+                risk_factors.append("高龄患者")
+            elif patient_data.age >= 45:
+                risk_factors.append("中年患者")
+            
+            # 慢性疾病风险
+            chronic_conditions = patient_data.medical_history.get("chronic_conditions", [])
+            if chronic_conditions:
+                risk_factors.extend([f"慢性疾病：{cond}" for cond in chronic_conditions])
+            
+            # 手术史风险
+            surgeries = patient_data.medical_history.get("surgeries", [])
+            if surgeries:
+                risk_factors.append("有手术史")
+            
+            # 诊断严重性
+            severity = patient_data.assessment.get("severity", "")
+            if "晚期" in severity or "严重" in severity:
+                risk_factors.append("病情严重")
+            
+            # 淋巴结转移
+            current_visit = patient_data.current_visit
+            if "淋巴结转移" in str(current_visit):
+                risk_factors.append("淋巴结转移")
+            
+            return list(set(risk_factors))  # 去重
+            
+        except Exception as e:
+            logger.error(f"❌ 提取风险因素失败: {e}")
+            return []
+
+    def _extract_key_findings(self, patient_data: PatientData) -> List[str]:
+        """
+        提取关键发现
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            关键发现列表
+        """
+        key_findings = []
+        
+        try:
+            # 体格检查发现
+            physical_exam = patient_data.current_visit.get("physical_exam", {})
+            for location, finding in physical_exam.items():
+                if "肿物" in finding or "肿块" in finding:
+                    key_findings.append(f"{location}：{finding}")
+            
+            # 影像学发现
+            lab_results = patient_data.current_visit.get("lab_results", {})
+            for exam_type, result in lab_results.items():
+                if isinstance(result, str) and ("肿物" in result or "转移" in result):
+                    key_findings.append(f"{exam_type}：发现异常")
+            
+            # 生命体征异常
+            vital_signs = patient_data.current_visit.get("vital_signs", {})
+            for sign, value in vital_signs.items():
+                if sign == "blood_pressure" and value:
+                    try:
+                        # 解析血压值
+                        if "/" in value:
+                            systolic = int(value.split("/")[0].split()[0])
+                            if systolic >= 140:
+                                key_findings.append(f"血压偏高：{value}")
+                    except:
+                        pass
+            
+            return key_findings[:5]  # 最多返回5个关键发现
+            
+        except Exception as e:
+            logger.error(f"❌ 提取关键发现失败: {e}")
+            return []
+
+    def _assess_consultation_needs(self, patient_data: PatientData) -> List[str]:
+        """
+        评估会诊需求
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            会诊需求列表
+        """
+        consultation_needs = []
+        
+        try:
+            # 基于诊断评估会诊需求
+            primary_diagnosis = patient_data.assessment.get("primary_diagnosis", "").lower()
+            
+            if "黑色素瘤" in primary_diagnosis or "肿瘤" in primary_diagnosis:
+                consultation_needs.append("肿瘤科会诊")
+            
+            if "转移" in primary_diagnosis:
+                consultation_needs.append("多学科会诊")
+            
+            # 基于治疗计划评估
+            consultations = patient_data.treatment_plan.get("consultations", [])
+            consultation_needs.extend(consultations)
+            
+            # 基于症状评估
+            symptoms = patient_data.current_visit.get("symptoms", [])
+            if any("吞咽" in symptom for symptom in symptoms):
+                consultation_needs.append("耳鼻喉科会诊")
+            
+            return list(set(consultation_needs))  # 去重
+            
+        except Exception as e:
+            logger.error(f"❌ 评估会诊需求失败: {e}")
+            return []
+
+    def _assess_urgency_level(self, patient_data: PatientData) -> str:
+        """
+        评估紧急程度
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            紧急程度 (high/medium/low)
+        """
+        try:
+            # 基于诊断严重性
+            severity = patient_data.assessment.get("severity", "").lower()
+            if "晚期" in severity or "严重" in severity:
+                return "high"
+            
+            # 基于症状
+            symptoms = patient_data.current_visit.get("symptoms", [])
+            severe_symptoms = ["呼吸困难", "胸痛", "剧烈疼痛", "出血"]
+            if any(symptom in " ".join(symptoms) for symptom in severe_symptoms):
+                return "high"
+            
+            # 基于生命体征
+            vital_signs = patient_data.current_visit.get("vital_signs", {})
+            if vital_signs.get("temperature"):
+                try:
+                    temp = float(vital_signs["temperature"].replace("°C", ""))
+                    if temp >= 38.5:
+                        return "high"
+                except:
+                    pass
+            
+            # 基于诊断
+            primary_diagnosis = patient_data.assessment.get("primary_diagnosis", "").lower()
+            if "转移" in primary_diagnosis:
+                return "medium"
+            
+            return "low"
+            
+        except Exception as e:
+            logger.error(f"❌ 评估紧急程度失败: {e}")
+            return "low"
+
+    def _get_clinical_context_summary(self, patient_data: PatientData) -> Dict[str, Any]:
+        """
+        获取临床上下文摘要
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            临床上下文摘要
+        """
+        try:
+            summary = {
+                "patient_overview": self._generate_clinical_summary(patient_data),
+                "risk_factors": self._extract_risk_factors(patient_data),
+                "key_findings": self._extract_key_findings(patient_data),
+                "consultation_needs": self._assess_consultation_needs(patient_data),
+                "urgency_level": self._assess_urgency_level(patient_data)
+            }
+            
+            return summary
+            
+        except Exception as e:
+            logger.error(f"❌ 获取临床上下文摘要失败: {e}")
+            return {}
+
 
 
 # 全局患者工作空间实例

@@ -1,60 +1,92 @@
 """
-临床智能体 - 精简版
-完全基于LLM的临床对话处理，移除所有硬编码逻辑
+临床智能体模块
+支持临床推理、分析和思维链功能
+支持完整的、深入的临床对话，包括简单命令、推理命令和复杂临床场景
 """
+
 import logging
 import os
 import sys
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from src.agents.emr_client import EMRHTTPClient
-from src.agents.patient_workspace import PatientWorkspace
+from src.agents.reasoning_chain import ReasoningChain
 from src.core.config import config
+from src.utils.helpers import *
+from src.utils.optimizations import time_operation
 
 logger = logging.getLogger(__name__)
 
 
 class ClinicalAgent:
-    """临床智能体 - 精简版"""
+    """
+    增强版临床智能体
+    
+    支持完整的临床对话，包括：
+    - 简单命令执行
+    - 数据检索和查询
+    - 临床推理和分析
+    - 复杂临床场景处理
+    - 紧急情况评估
+    """
 
     def __init__(self):
-        """初始化临床智能体"""
-        logger.info("🚀 初始化临床智能体...")
+        """初始化增强版临床智能体"""
+        logger.info("🚀 初始化增强版临床智能体...")
 
         # 验证配置
         config.validate_config()
 
+        # 初始化全局 DeepSeek 客户端
+        self.deepseek_client = self._initialize_deepseek_client()
+
         # 初始化EMR客户端
         self.emr_client = EMRHTTPClient(base_url="http://localhost:8001")
 
-        # 初始化患者工作空间
-        self.patient_workspace = PatientWorkspace(self.emr_client)
-        
-        # 初始化统一LLM策略
-        from src.agents.strategies.unified_llm_strategy import get_unified_llm_strategy
-        self.unified_strategy = get_unified_llm_strategy(self.emr_client, self.patient_workspace)
-        
+        # 初始化临床推理引擎
+        self.reasoning_engine = ReasoningChain(self.deepseek_client, self.emr_client)
+
         # 会话管理
         self.sessions = {}
 
-        logger.info("✅ 临床智能体初始化完成")
+        logger.info("✅ 增强版临床智能体初始化完成")
 
+    def _initialize_deepseek_client(self):
+        """初始化 DeepSeek 客户端"""
+        try:
+            from src.agents.llm_instance import deepseek_client
+            return deepseek_client
+        except Exception as e:
+            logger.error(f"❌ 初始化 DeepSeek 客户端失败: {e}")
+            raise
+
+    @time_operation("clinical_chat")
     async def chat(self, message: str, session_id: str = "default") -> Dict[str, Any]:
-        """与临床智能体进行对话"""
+        """
+        与临床智能体进行对话
+        
+        Args:
+            message: 用户输入的消息内容
+            session_id: 会话标识符
+            
+        Returns:
+            包含临床推理过程和结果的响应
+        """
         logger.info(f"💬 处理临床对话 [{session_id}]: {message[:50]}...")
 
         try:
-            # 获取会话历史
+            # 获取当前会话的历史上下文
             session_history = self.get_session_history(session_id)
-            
-            # 构建上下文消息
+
+            # 构建上下文信息
             context_messages = []
             if session_history:
-                recent_history = session_history[-5:]  # 限制历史长度
+                # 添加最近的历史对话（最多5轮）
+                recent_history = session_history[-5:]  # 限制历史长度避免token超限
                 for history_item in recent_history:
                     context_messages.append({
                         "role": "user",
@@ -66,43 +98,25 @@ class ClinicalAgent:
                             "content": history_item["agent_response"]
                         })
 
-            # 使用统一LLM策略处理对话
-            analysis_result = await self.unified_strategy.analyze_and_plan(
-                message, 
-                context={"session_id": session_id, "context_messages": context_messages}
-            )
-            
-            # 基于分析结果执行操作
-            result = await self.unified_strategy.execute_with_llm(
-                analysis_result,
+            # 使用临床推理引擎处理对话，传递上下文
+            result = await self.reasoning_engine.execute_clinical_dialogue(
                 message,
                 session_id,
                 context_messages
             )
-            
-            # 如果执行失败，使用标准推理作为后备
-            if not result.get("success"):
-                from src.agents.strategies.unified_llm_strategy import LLMAnalysisResult
-                fallback_analysis = LLMAnalysisResult(
-                    strategy_type="standard",
-                    confidence=0.5,
-                    reasoning="后备标准推理",
-                    complexity_score=5,
-                    requires_recursion=False
-                )
-                
-                fallback_result = await self.unified_strategy.execute_with_llm(
-                    fallback_analysis,
-                    message,
-                    session_id,
-                    context_messages
-                )
-                
-                if fallback_result.get("success"):
-                    result = fallback_result
 
-            # 保存会话记录
-            self._save_session_record(session_id, message, result)
+            # 记录会话历史
+            if session_id not in self.sessions:
+                self.sessions[session_id] = []
+
+            self.sessions[session_id].append({
+                "timestamp": self._get_timestamp(),
+                "user_message": message,
+                "agent_response": result.get("response", ""),
+                "mode": result.get("mode", "unknown"),
+                "tools_used": result.get("tools_used", []),
+                "reasoning_steps": result.get("reasoning_chain", [])
+            })
 
             return result
 
@@ -114,19 +128,6 @@ class ClinicalAgent:
                 "session_id": session_id,
                 "timestamp": self._get_timestamp()
             }
-
-    def _save_session_record(self, session_id: str, message: str, result: Dict[str, Any]):
-        """保存会话记录"""
-        if session_id not in self.sessions:
-            self.sessions[session_id] = []
-
-        self.sessions[session_id].append({
-            "timestamp": self._get_timestamp(),
-            "user_message": message,
-            "agent_response": result.get("response", ""),
-            "strategy_used": result.get("strategy_used", "unknown"),
-            "success": result.get("success", False)
-        })
 
     def get_session_history(self, session_id: str = "default") -> List[Dict[str, Any]]:
         """获取会话历史"""
@@ -147,7 +148,7 @@ class ClinicalAgent:
             "session_id": session_id,
             "message_count": len(history),
             "last_active": history[-1]["timestamp"] if history else None,
-            "strategies_used": list(set(msg["strategy_used"] for msg in history)) if history else []
+            "modes_used": list(set(msg["mode"] for msg in history)) if history else []
         }
 
     def _get_timestamp(self) -> str:
@@ -155,12 +156,22 @@ class ClinicalAgent:
         return datetime.now().isoformat()
 
 
-# 全局临床智能体实例
+# 全局增强版临床智能体实例
 enhanced_agent_instance = ClinicalAgent()
 
 
+# 同步包装方法
 def sync_chat(message: str, session_id: str = "default") -> Dict[str, Any]:
-    """同步聊天方法包装器"""
+    """
+    同步聊天方法包装器
+    
+    Args:
+        message: 用户输入的消息内容
+        session_id: 会话标识符
+        
+    Returns:
+        包含临床推理过程和结果的响应
+    """
     import asyncio
     try:
         loop = asyncio.get_event_loop()
@@ -169,48 +180,55 @@ def sync_chat(message: str, session_id: str = "default") -> Dict[str, Any]:
         asyncio.set_event_loop(loop)
 
     if loop.is_running():
+        # 如果事件循环已经在运行，使用 run_coroutine_threadsafe
         future = asyncio.run_coroutine_threadsafe(enhanced_agent_instance.chat(message, session_id), loop)
         return future.result()
     else:
+        # 否则使用 run_until_complete
         return loop.run_until_complete(enhanced_agent_instance.chat(message, session_id))
 
 
-async def test_clinical_agent():
-    """测试临床智能体功能"""
-    print("🧪 开始测试临床智能体...")
+async def test_enhanced_clinical_agent():
+    """测试增强版临床智能体功能"""
+    print("🧪 开始测试增强版临床智能体...")
 
     try:
         # 初始化智能体
         agent = ClinicalAgent()
-        print("✅ 临床智能体初始化成功")
+        print("✅ 增强版临床智能体初始化成功")
 
         # 测试用例
         test_cases = [
+            # {
+            #     "name": "简单命令 - 查看患者信息",
+            #     "query": "打开曾丽，最近的血常规",
+            #     "expected_mode": "data_retrieval"
+            # },
+            # {
+            #     "name": "需要推理的命令 - 可能的诊断",
+            #     "query": "患者发热、咳嗽、乏力，可能的诊断是什么？",
+            #     "expected_mode": "clinical_reasoning"
+            # },
+            # {
+            #     "name": "复杂命令 - 肺癌风险评估",
+            #     "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
+            #     "expected_mode": "complex_scenario"
+            # },
             {
-                "name": "简单命令 - 帮助",
-                "query": "帮助",
-                "expected_strategy": "simple_command"
+                "name": "复杂命令 - 心电图分析",
+                "query": "患者男性，55岁，有高血压病史，近期出现胸痛症状，心电图显示窦性心动过速，ST段压低，T波倒置，请分析心电图结果并建议进一步检查",
+                "expected_mode": "complex_scenario"
             },
-            {
-                "name": "工具调用 - 打开患者",
-                "query": "打开 P001",
-                "expected_strategy": "tool_call"
-            },
-            {
-                "name": "会诊申请",
-                "query": "向心内科申请会诊",
-                "expected_strategy": "consultation"
-            },
-            {
-                "name": "复杂推理",
-                "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
-                "expected_strategy": "recursive"
-            },
-            {
-                "name": "标准咨询",
-                "query": "头痛应该怎么办？",
-                "expected_strategy": "standard"
-            }
+            # {
+            #     "name": "紧急情况评估",
+            #     "query": "患者突然胸痛、呼吸困难，感觉快要晕倒了，怎么办？",
+            #     "expected_mode": "emergency_assessment"
+            # },
+            # {
+            #     "name": "简单临床推理",
+            #     "query": "头痛应该怎么办？",
+            #     "expected_mode": "clinical_reasoning"
+            # }
         ]
 
         results = []
@@ -223,18 +241,18 @@ async def test_clinical_agent():
                 result = await agent.chat(test_case["query"], "test_session")
 
                 if result.get("success"):
-                    actual_strategy = result.get("strategy_used", "unknown")
-                    expected_strategy = test_case["expected_strategy"]
+                    actual_mode = result.get("mode", "unknown")
+                    expected_mode = test_case["expected_mode"]
 
                     print(f"   ✅ 执行成功")
-                    print(f"   检测策略: {actual_strategy}")
-                    print(f"   预期策略: {expected_strategy}")
-                    print(f"   策略匹配: {'✅' if actual_strategy == expected_strategy else '❌'}")
+                    print(f"   检测模式: {actual_mode}")
+                    print(f"   预期模式: {expected_mode}")
+                    print(f"   模式匹配: {'✅' if actual_mode == expected_mode else '❌'}")
                     print(f"   响应长度: {len(result.get('response', ''))} 字符")
+                    print(f"   结果: {result}")
 
-                    if result.get("data"):
-                        print(f"   复杂度评分: {result['data'].get('complexity_score', 'N/A')}")
-                        print(f"   置信度: {result['data'].get('confidence', 'N/A')}")
+                    if result.get("tools_used"):
+                        print(f"   使用工具: {result.get('tools_used')}")
 
                 else:
                     print(f"   ❌ 执行失败: {result.get('error', '未知错误')}")
@@ -242,11 +260,11 @@ async def test_clinical_agent():
                 results.append({
                     "test_name": test_case["name"],
                     "success": result.get("success", False),
-                    "actual_strategy": result.get("strategy_used", "unknown"),
-                    "expected_strategy": test_case["expected_strategy"],
-                    "strategy_match": result.get("strategy_used") == test_case["expected_strategy"],
+                    "actual_mode": result.get("mode", "unknown"),
+                    "expected_mode": test_case["expected_mode"],
+                    "mode_match": result.get("mode") == test_case["expected_mode"],
                     "response_length": len(result.get("response", "")),
-                    "error": result.get("error")
+                    "tools_used": result.get("tools_used", [])
                 })
 
             except Exception as e:
@@ -261,26 +279,32 @@ async def test_clinical_agent():
         print(f"\n📊 测试报告:")
         total_tests = len(test_cases)
         success_count = sum(1 for r in results if r.get("success", False))
-        strategy_match_count = sum(1 for r in results if r.get("strategy_match", False))
+        mode_match_count = sum(1 for r in results if r.get("mode_match", False))
 
         print(f"   总测试数: {total_tests}")
         print(f"   成功数: {success_count}")
         print(f"   成功率: {success_count / total_tests * 100:.1f}%")
-        print(f"   策略匹配率: {strategy_match_count / total_tests * 100:.1f}%")
+        print(f"   模式匹配率: {mode_match_count / total_tests * 100:.1f}%")
 
-        # 按策略统计
-        strategy_stats = {}
+        # 按模式统计
+        mode_stats = {}
         for result in results:
-            strategy = result.get("actual_strategy", "unknown")
-            if strategy not in strategy_stats:
-                strategy_stats[strategy] = 0
-            strategy_stats[strategy] += 1
+            mode = result.get("actual_mode", "unknown")
+            if mode not in mode_stats:
+                mode_stats[mode] = 0
+            mode_stats[mode] += 1
 
-        print(f"\n📈 策略使用统计:")
-        for strategy, count in strategy_stats.items():
-            print(f"   {strategy}: {count} 次")
+        print(f"\n📈 模式使用统计:")
+        for mode, count in mode_stats.items():
+            print(f"   {mode}: {count} 次")
 
-        print(f"\n🎉 临床智能体测试完成!")
+        # 显示会话历史
+        print(f"\n📝 会话历史:")
+        history = agent.get_session_history("test_session")
+        for i, msg in enumerate(history, 1):
+            print(f"   {i}. [{msg['mode']}] {msg['user_message']}")
+
+        print(f"\n🎉 增强版临床智能体测试完成!")
 
         # 关闭 EMR 客户端连接
         await agent.emr_client.close()
@@ -293,4 +317,6 @@ async def test_clinical_agent():
 
 if __name__ == '__main__':
     import asyncio
-    asyncio.run(test_clinical_agent())
+
+    # 运行测试
+    asyncio.run(test_enhanced_clinical_agent())

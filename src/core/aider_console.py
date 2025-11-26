@@ -286,7 +286,7 @@ def interactive(ctx, stream):
     if not cli_instance.test_connection():
         console.print("[red]错误: 无法连接到API服务器[/red]")
         console.print(f"请确保服务器正在运行: {cli_instance.api_url}")
-
+        return
 
     mode_info = "[bold cyan]流式模式[/bold cyan]" if stream else "[bold yellow]标准模式[/bold yellow]"
 

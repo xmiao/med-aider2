@@ -132,15 +132,7 @@ async def call_llm_with_response(user_prompt: str, system_prompt: str = None, mo
         return response
 
     except Exception as e:
-        # 处理编码错误，确保错误信息是有效的UTF-8
-        error_msg = str(e)
-        try:
-            # 尝试将错误信息编码为UTF-8，如果失败则使用替代表示
-            error_msg.encode('utf-8')
-        except UnicodeEncodeError:
-            # 如果包含无法编码的字符，使用repr表示
-            error_msg = repr(error_msg)
-        raise Exception(f"调用 LLM 时出错: {error_msg}")
+        raise Exception(f"调用 LLM 时出错: {str(e)}")
 
 
 def call_llm_sync(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat") -> str:

@@ -9,8 +9,5 @@ httpx~=0.28.1
 openai~=2.8.1
 langchain-core~=1.0.7
 langchain-openai~=1.0.3
-langchain-community~=0.4.1
-langchain-experimental~=0.4.0
-langchain-text-splitters~=1.0.0
 mcp~=1.22.0
-
+setuptools~=80.3.1

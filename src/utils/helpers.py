@@ -1,56 +1,78 @@
 """
-通用工具函数模块 - 精简版
-完全基于LLM的工具函数，移除硬编码逻辑
+通用工具函数模块
+包含核心工具函数和辅助方法
 """
-import json
+
 import re
 from typing import Dict, List, Optional
 
 
-async def extract_symptoms_from_query(query: str) -> List[str]:
-    """使用LLM从查询中提取症状"""
-    try:
-        from src.agents.llm_instance import call_llm_with_response
-        from src.core.config import config
-        
-        prompt = f"""从患者查询中提取所有医疗症状。
+def get_patient_id_by_name(patient_name: str, available_patients: List[str]) -> Optional[str]:
+    """根据患者姓名获取患者ID"""
+    if not available_patients:
+        return None
 
-查询: {query}
+    if not patient_name:
+        # 如果没有指定患者，使用第一个可用患者作为默认
+        return available_patients[0]
 
-请直接返回JSON格式的症状列表，例如：["发热", "咳嗽", "胸痛"]
-如果没有症状，返回空列表：[]"""
-        
-        response = await call_llm_with_response(
-            user_prompt=prompt,
-            model=config.AGENT_MODEL,
-            temperature=0.1,
-            max_tokens=200
-        )
-        
-        try:
-            symptoms = json.loads(response.choices[0].message.content.strip())
-            return symptoms if isinstance(symptoms, list) else []
-        except json.JSONDecodeError:
-            return []
-            
-    except Exception:
-        return []
+    # 简化的患者匹配逻辑
+    for patient_id in available_patients:
+        # 假设患者ID包含姓名信息
+        if patient_name.lower() in patient_id.lower():
+            return patient_id
+    return None
+
+
+def extract_symptoms_from_query(query: str) -> List[str]:
+    """从查询中提取症状"""
+    # 简单的症状提取逻辑
+    common_symptoms = ["发热", "咳嗽", "头痛", "腹痛", "腹泻", "胸闷", "气短", "心悸", "乏力", "恶心"]
+    found_symptoms = []
+
+    for symptom in common_symptoms:
+        if symptom in query:
+            found_symptoms.append(symptom)
+
+    return found_symptoms if found_symptoms else ["发热"]  # 默认返回发热
+
+
+def validate_patient_data(patient_data: Dict) -> Dict[str, str]:
+    """验证患者数据"""
+    errors = {}
+
+    if not patient_data.get('name'):
+        errors['name'] = "患者姓名不能为空"
+
+    if not patient_data.get('age'):
+        errors['age'] = "患者年龄不能为空"
+
+    if not patient_data.get('gender'):
+        errors['gender'] = "患者性别不能为空"
+
+    return errors
 
 
 def sanitize_medical_text(text: str) -> str:
     """清理医疗文本，移除敏感信息"""
-    # 移除身份证号
+    import re
+
+    # 移除可能的身份证号
     text = re.sub(r'\d{17}[\dXx]', '[身份证号]', text)
-    # 移除电话号码
+
+    # 移除可能的电话号码
     text = re.sub(r'1[3-9]\d{9}', '[电话号码]', text)
-    # 移除邮箱
+
+    # 移除可能的邮箱
     text = re.sub(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b', '[邮箱]', text)
+
     return text
 
 
 def format_timestamp(timestamp: str) -> str:
     """格式化时间戳"""
     from datetime import datetime
+
     try:
         dt = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
         return dt.strftime('%Y-%m-%d %H:%M:%S')
@@ -61,68 +83,43 @@ def format_timestamp(timestamp: str) -> str:
 def calculate_age(birth_date: str) -> Optional[int]:
     """根据出生日期计算年龄"""
     from datetime import datetime
+
     try:
         birth_dt = datetime.strptime(birth_date, '%Y-%m-%d')
         today = datetime.now()
         age = today.year - birth_dt.year
+
+        # 如果生日还没到，年龄减1
         if (today.month, today.day) < (birth_dt.month, birth_dt.day):
             age -= 1
+
         return age
     except:
         return None
 
 
-async def normalize_medical_text_with_llm(text: str) -> str:
-    """使用LLM标准化医疗文本"""
-    try:
-        from src.agents.llm_instance import call_llm_with_response
-        from src.core.config import config
-        
-        prompt = f"""标准化以下医疗文本，使用标准医学术语。
+def is_valid_medical_code(code: str, code_type: str = 'ICD-10') -> bool:
+    """验证医疗编码格式"""
+    if code_type == 'ICD-10':
+        # 简单的ICD-10编码验证
+        pattern = r'^[A-Z]\d{2}(\.\d{1,2})?$'
+        return bool(re.match(pattern, code))
 
-原文: {text}
-
-请返回标准化后的文本，保持原意但使用更准确的医学术语。"""
-        
-        response = await call_llm_with_response(
-            user_prompt=prompt,
-            model=config.AGENT_MODEL,
-            temperature=0.1,
-            max_tokens=200
-        )
-        
-        return response.choices[0].message.content.strip()
-    except Exception:
-        return text
+    return False
 
 
-async def analyze_medical_query_with_llm(query: str) -> Dict[str, Any]:
-    """使用LLM分析医疗查询"""
-    try:
-        from src.agents.llm_instance import call_llm_with_response
-        from src.core.config import config
-        
-        prompt = f"""分析以下医疗查询，提取关键信息。
+def normalize_medical_term(term: str) -> str:
+    """标准化医学术语"""
+    # 简单的标准化处理
+    term = term.strip().lower()
 
-查询: {query}
+    # 常见医学术语标准化
+    term_mapping = {
+        '发烧': '发热',
+        '拉肚子': '腹泻',
+        '心慌': '心悸',
+        '喘不上气': '气短',
+        '恶心呕吐': '恶心'
+    }
 
-请返回JSON格式的分析结果：
-{{
-    "symptoms": ["症状1", "症状2"],
-    "severity": "mild/moderate/severe",
-    "urgency": "low/medium/high",
-    "possible_categories": ["类别1", "类别2"],
-    "key_concerns": ["关切1", "关切2"]
-}}"""
-        
-        response = await call_llm_with_response(
-            user_prompt=prompt,
-            model=config.AGENT_MODEL,
-            temperature=0.1,
-            max_tokens=300
-        )
-        
-        result = json.loads(response.choices[0].message.content.strip())
-        return result if isinstance(result, dict) else {}
-    except Exception:
-        return {}
+    return term_mapping.get(term, term)

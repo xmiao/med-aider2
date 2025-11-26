@@ -916,7 +916,7 @@ class UnifiedEMRService:
                     result_text = await handler(request.arguments)
                 else:
                     # 函数需要self和arguments参数
-
+                    result_text = await handler(self.emr_service, request.arguments)
 
                 return ToolResponse(success=True, result=result_text)
 

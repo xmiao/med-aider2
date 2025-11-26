@@ -50,39 +50,103 @@ class LLMStrategySelector:
                 "name": "简单命令策略",
                 "description": "处理简单的患者操作命令",
                 "characteristics": ["单一操作", "明确指令", "简单查询"],
-                "examples": ["打开患者P001", "显示基本信息", "最近的血常规"]
+                "examples": ["打开患者P001", "显示基本信息", "最近的血常规"],
+                "clinical_scenarios": ["患者信息查询", "基础数据获取", "简单操作指令"]
             },
             "tool_call": {
                 "name": "工具调用策略", 
                 "description": "处理需要调用外部工具的查询",
                 "characteristics": ["工具操作", "数据获取", "系统交互"],
-                "examples": ["获取检查结果", "调用EMR接口", "查询实验室数据"]
+                "examples": ["获取检查结果", "调用EMR接口", "查询实验室数据"],
+                "clinical_scenarios": ["实验室检查查询", "影像学检查获取", "外部系统调用"]
             },
             "recursive": {
                 "name": "递归分析策略",
                 "description": "处理复杂的医疗推理和分析任务", 
                 "characteristics": ["复杂推理", "多因素分析", "深度思考", "综合评估"],
-                "examples": ["复杂诊断分析", "多症状综合评估", "治疗方案比较"]
+                "examples": ["复杂诊断分析", "多症状综合评估", "治疗方案比较"],
+                "clinical_scenarios": [
+                    "多症状鉴别诊断",
+                    "复杂病例分析",
+                    "治疗方案优化",
+                    "预后评估",
+                    "药物相互作用分析"
+                ]
             },
             "consultation": {
                 "name": "会诊策略",
                 "description": "处理会诊申请和多科室协作",
                 "characteristics": ["会诊申请", "多科室", "协作治疗"],
-                "examples": ["请心内科会诊", "多学科讨论", "专家会诊申请"]
+                "examples": ["请心内科会诊", "多学科讨论", "专家会诊申请"],
+                "clinical_scenarios": [
+                    "专科会诊申请",
+                    "多学科协作",
+                    "疑难病例会诊",
+                    "手术评估会诊",
+                    "治疗方案会诊"
+                ]
             },
             "standard": {
                 "name": "标准推理策略",
                 "description": "处理一般性的医疗咨询",
                 "characteristics": ["一般咨询", "标准流程", "常规分析"],
-                "examples": ["高血压症状", "糖尿病管理", "常规健康建议"]
+                "examples": ["高血压症状", "糖尿病管理", "常规健康建议"],
+                "clinical_scenarios": [
+                    "常见疾病咨询",
+                    "慢性病管理",
+                    "健康指导",
+                    "症状解释",
+                    "常规检查建议"
+                ]
             },
             "workspace_operation": {
                 "name": "工作空间操作策略",
                 "description": "处理患者工作空间相关操作",
                 "characteristics": ["工作空间", "数据管理", "患者信息"],
-                "examples": ["更新患者信息", "保存分析结果", "工作空间管理"]
+                "examples": ["更新患者信息", "保存分析结果", "工作空间管理"],
+                "clinical_scenarios": [
+                    "患者数据更新",
+                    "病程记录管理",
+                    "检查结果保存",
+                    "治疗计划调整",
+                    "随访计划制定"
+                ]
             }
         }
+        
+        # 临床场景关键词映射
+        self.clinical_keywords = {
+            "emergency": ["紧急", "急诊", "危重", "抢救", "急救", "urgent", "emergency"],
+            "diagnosis": ["诊断", "鉴别诊断", "确诊", "分析", "判断", "diagnosis", "differential"],
+            "treatment": ["治疗", "用药", "手术", "干预", "处理", "treatment", "therapy"],
+            "examination": ["检查", "化验", "影像", "检验", "exam", "test", "imaging"],
+            "consultation": ["会诊", "转诊", "专家", "多学科", "consultation", "referral"],
+            "follow_up": ["随访", "复查", "随诊", "跟踪", "follow", "review"],
+            "prognosis": ["预后", "预测", "评估", "outcome", "prognosis"],
+            "prevention": ["预防", "筛查", "保健", "prevention", "screening"],
+            "medication": ["药物", "用药", "处方", "medication", "drug", "prescription"],
+            "surgery": ["手术", "外科", "操作", "surgery", "surgical", "operation"],
+            "laboratory": ["化验", "检验", "血液", "尿液", "laboratory", "lab", "blood"],
+            "imaging": ["影像", "X光", "CT", "MRI", "超声", "imaging", "radiology"],
+            "symptoms": ["症状", "不适", "疼痛", "发热", "symptom", "complaint", "pain"],
+            "chronic": ["慢性", "长期", "持续", "chronic", "long-term"],
+            "acute": ["急性", "突发", "突然", "acute", "sudden"]
+        }
+        
+        # 复杂度评估因子
+        self.complexity_factors = {
+            "multi_symptom": 3,      # 多症状
+            "multi_disease": 3,       # 多疾病
+            "medication_interaction": 2,  # 药物相互作用
+            "comorbidity": 2,         # 合并症
+            "emergency": 4,           # 急诊情况
+            "diagnostic_uncertainty": 3,  # 诊断不确定性
+            "treatment_complexity": 3,     # 治疗复杂性
+            "multi_department": 2,         # 多科室
+            "rare_condition": 3,          # 罕见疾病
+            "special_consideration": 2     # 特殊考虑
+        }
+        
         self.logger = logging.getLogger(__name__)
     
     def _format_strategies_for_llm(self) -> str:
@@ -94,8 +158,53 @@ class LLMStrategySelector:
 - 描述: {info['description']}
 - 特征: {', '.join(info['characteristics'])}
 - 示例: {', '.join(info['examples'])}
+- 临床场景: {', '.join(info['clinical_scenarios'])}
 """)
         return '\n'.join(strategies_text)
+    
+    def _analyze_clinical_context(self, query: str) -> Dict[str, Any]:
+        """
+        分析查询的临床上下文
+        
+        Args:
+            query: 用户查询
+            
+        Returns:
+            临床上下文分析结果
+        """
+        query_lower = query.lower()
+        clinical_context = {
+            "detected_scenarios": [],
+            "complexity_factors": [],
+            "base_complexity": 1
+        }
+        
+        # 检测临床场景
+        for scenario, keywords in self.clinical_keywords.items():
+            if any(keyword in query_lower for keyword in keywords):
+                clinical_context["detected_scenarios"].append(scenario)
+        
+        # 评估复杂度因子
+        if len(clinical_context["detected_scenarios"]) >= 3:
+            clinical_context["complexity_factors"].append("multi_symptom")
+            clinical_context["base_complexity"] += self.complexity_factors["multi_symptom"]
+        
+        if "emergency" in clinical_context["detected_scenarios"]:
+            clinical_context["complexity_factors"].append("emergency")
+            clinical_context["base_complexity"] += self.complexity_factors["emergency"]
+        
+        if "diagnosis" in clinical_context["detected_scenarios"] and "treatment" in clinical_context["detected_scenarios"]:
+            clinical_context["complexity_factors"].append("treatment_complexity")
+            clinical_context["base_complexity"] += self.complexity_factors["treatment_complexity"]
+        
+        if "consultation" in clinical_context["detected_scenarios"]:
+            clinical_context["complexity_factors"].append("multi_department")
+            clinical_context["base_complexity"] += self.complexity_factors["multi_department"]
+        
+        # 限制复杂度评分在1-10范围内
+        clinical_context["base_complexity"] = min(10, max(1, clinical_context["base_complexity"]))
+        
+        return clinical_context
     
     async def select_strategy(self, query: str, context: Dict = None) -> StrategySelection:
         """
@@ -111,11 +220,19 @@ class LLMStrategySelector:
         try:
             self.logger.info(f"🤖 使用LLM分析查询: {query[:50]}...")
             
+            # 分析临床上下文
+            clinical_context = self._analyze_clinical_context(query)
+            
             strategy_prompt = f"""
 你是一个医疗AI系统的策略选择专家。请分析以下用户查询，选择最适合的处理策略。
 
 **用户查询**: {query}
 **上下文信息**: {context or "无"}
+
+**临床上下文分析**:
+- 检测到的临床场景: {', '.join(clinical_context['detected_scenarios'])}
+- 复杂度因子: {', '.join(clinical_context['complexity_factors'])}
+- 基础复杂度评分: {clinical_context['base_complexity']}/10
 
 **可用策略**:
 {self._format_strategies_for_llm()}
@@ -128,6 +245,7 @@ class LLMStrategySelector:
 5. 是否需要多科室协作 (会诊、多学科讨论)
 6. 是否为一般性医疗咨询 (常规健康问题)
 7. 是否涉及工作空间操作 (患者数据管理)
+8. 临床场景匹配度 (与检测到的临床场景的匹配程度)
 
 **分析要求**:
 1. 仔细分析查询的主要特征和意图
@@ -136,6 +254,7 @@ class LLMStrategySelector:
 4. 识别查询类型和关键特征
 5. 选择最适合的策略并详细说明理由
 6. 提供1-2个备选策略作为备选
+7. 考虑临床上下文分析结果
 
 **输出格式** (严格按照JSON格式输出):
 {{
@@ -200,6 +319,7 @@ class LLMStrategySelector:
             
             self.logger.info(f"✅ LLM策略选择完成: {selection.strategy} (置信度: {selection.confidence:.2f})")
             self.logger.info(f"📊 复杂度评分: {selection.query_analysis.complexity_score}/10")
+            self.logger.info(f"🏥 临床场景: {', '.join(clinical_context['detected_scenarios'])}")
             
             return selection
             
@@ -210,7 +330,10 @@ class LLMStrategySelector:
     
     def _get_default_selection(self, query: str, error: str) -> StrategySelection:
         """获取默认策略选择（LLM失败时的回退方案）"""
-        # 简单的关键词匹配作为回退
+        # 分析临床上下文
+        clinical_context = self._analyze_clinical_context(query)
+        
+        # 基于临床场景的关键词匹配
         query_lower = query.lower()
         
         if any(keyword in query_lower for keyword in ["打开", "显示", "查看", "获取"]):
@@ -219,9 +342,12 @@ class LLMStrategySelector:
         elif any(keyword in query_lower for keyword in ["会诊", "申请", "协作"]):
             strategy = "consultation"
             reasoning = "基于关键词匹配选择会诊策略"
-        elif len(query) > 100 and any(keyword in query_lower for keyword in ["分析", "诊断", "评估"]):
+        elif clinical_context["base_complexity"] >= 7:
             strategy = "recursive"
-            reasoning = "基于查询长度和关键词选择递归策略"
+            reasoning = f"基于临床复杂度评分({clinical_context['base_complexity']})选择递归策略"
+        elif any(keyword in query_lower for keyword in ["检查", "化验", "影像"]):
+            strategy = "tool_call"
+            reasoning = "基于关键词匹配选择工具调用策略"
         else:
             strategy = "standard"
             reasoning = "使用默认标准推理策略"
@@ -231,10 +357,10 @@ class LLMStrategySelector:
             confidence=0.5,  # 低置信度，因为是回退方案
             reasoning=f"{reasoning} (LLM选择失败: {error})",
             query_analysis=QueryAnalysis(
-                complexity_score=5,
+                complexity_score=clinical_context["base_complexity"],
                 requires_recursion=strategy == "recursive",
                 query_type="未知",
-                key_features=["关键词匹配"],
+                key_features=clinical_context["detected_scenarios"] or ["关键词匹配"],
                 intent="未知"
             ),
             alternatives=[]

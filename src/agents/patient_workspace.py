@@ -463,7 +463,11 @@ class PatientWorkspace:
                 "risk_factors": self._extract_risk_factors(patient_data),
                 "key_findings": self._extract_key_findings(patient_data),
                 "consultation_needs": self._assess_consultation_needs(patient_data),
-                "urgency_level": self._assess_urgency_level(patient_data)
+                "urgency_level": self._assess_urgency_level(patient_data),
+                "diagnostic_suggestions": self._generate_diagnostic_suggestions(patient_data),
+                "treatment_recommendations": self._generate_treatment_recommendations(patient_data),
+                "follow_up_plan": self._generate_follow_up_plan(patient_data),
+                "clinical_alerts": self._generate_clinical_alerts(patient_data)
             }
             
             # 将增强数据添加到EMR上下文中
@@ -712,6 +716,266 @@ class PatientWorkspace:
             logger.error(f"❌ 获取临床上下文摘要失败: {e}")
             return {}
 
+    def _generate_diagnostic_suggestions(self, patient_data: PatientData) -> List[str]:
+        """
+        生成诊断建议
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            诊断建议列表
+        """
+        suggestions = []
+        
+        try:
+            # 基于症状生成诊断建议
+            symptoms = patient_data.current_visit.get("symptoms", [])
+            chief_complaint = patient_data.current_visit.get("chief_complaint", "")
+            
+            # 基于主诉的建议
+            if "胸痛" in chief_complaint or any("胸痛" in s for s in symptoms):
+                suggestions.extend([
+                    "心电图检查排除心肌缺血",
+                    "胸部X线或CT检查排除肺部疾病",
+                    "心肌酶学检查排除心肌损伤"
+                ])
+            
+            if "咳嗽" in chief_complaint or any("咳嗽" in s for s in symptoms):
+                suggestions.extend([
+                    "胸部影像学检查",
+                    "肺功能测试",
+                    "痰液检查"
+                ])
+            
+            # 基于体格检查发现的建议
+            physical_exam = patient_data.current_visit.get("physical_exam", {})
+            for location, finding in physical_exam.items():
+                if "肿物" in finding:
+                    suggestions.append(f"{location}影像学检查明确肿物性质")
+                    suggestions.append("组织病理学检查")
+            
+            # 基于实验室结果的建议
+            lab_results = patient_data.current_visit.get("lab_results", {})
+            if lab_results:
+                suggestions.append("完善相关实验室检查")
+                suggestions.append("定期复查异常指标")
+            
+            # 基于年龄的常规建议
+            if patient_data.age >= 50:
+                suggestions.extend([
+                    "肿瘤标志物筛查",
+                    "定期体检随访"
+                ])
+            
+            return list(set(suggestions))[:5]  # 去重并限制数量
+            
+        except Exception as e:
+            logger.error(f"❌ 生成诊断建议失败: {e}")
+            return []
+
+    def _generate_treatment_recommendations(self, patient_data: PatientData) -> List[str]:
+        """
+        生成治疗建议
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            治疗建议列表
+        """
+        recommendations = []
+        
+        try:
+            # 基于诊断的治疗建议
+            primary_diagnosis = patient_data.assessment.get("primary_diagnosis", "").lower()
+            
+            if "黑色素瘤" in primary_diagnosis:
+                recommendations.extend([
+                    "外科手术切除",
+                    "淋巴结清扫",
+                    "免疫治疗考虑",
+                    "定期皮肤检查"
+                ])
+            
+            if "高血压" in primary_diagnosis:
+                recommendations.extend([
+                    "降压药物治疗",
+                    "生活方式干预",
+                    "定期血压监测"
+                ])
+            
+            if "糖尿病" in primary_diagnosis:
+                recommendations.extend([
+                    "血糖控制治疗",
+                    "饮食管理",
+                    "运动疗法",
+                    "定期血糖监测"
+                ])
+            
+            # 基于症状的对症治疗
+            symptoms = patient_data.current_visit.get("symptoms", [])
+            if any("疼痛" in s for s in symptoms):
+                recommendations.append("疼痛评估和对症治疗")
+            
+            if any("发热" in s for s in symptoms):
+                recommendations.append("退热治疗和病因查找")
+            
+            # 基于现有治疗计划的补充
+            current_medications = patient_data.treatment_plan.get("medications", [])
+            if current_medications:
+                recommendations.append("药物治疗效果监测")
+                recommendations.append("药物不良反应监测")
+            
+            return list(set(recommendations))[:6]  # 去重并限制数量
+            
+        except Exception as e:
+            logger.error(f"❌ 生成治疗建议失败: {e}")
+            return []
+
+    def _generate_follow_up_plan(self, patient_data: PatientData) -> List[str]:
+        """
+        生成随访计划
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            随访计划列表
+        """
+        follow_up = []
+        
+        try:
+            # 基于诊断的随访计划
+            primary_diagnosis = patient_data.assessment.get("primary_diagnosis", "").lower()
+            severity = patient_data.assessment.get("severity", "").lower()
+            
+            if "黑色素瘤" in primary_diagnosis:
+                follow_up.extend([
+                    "术后1个月复查",
+                    "每3个月影像学检查",
+                    "每6个月全身检查",
+                    "终身皮肤科随访"
+                ])
+            
+            if "高血压" in primary_diagnosis:
+                follow_up.extend([
+                    "每周血压自测",
+                    "每月门诊随访",
+                    "每年心血管评估"
+                ])
+            
+            if "糖尿病" in primary_diagnosis:
+                follow_up.extend([
+                    "每日血糖监测",
+                    "每3个月糖化血红蛋白检查",
+                    "每年并发症筛查"
+                ])
+            
+            # 基于病情严重性的随访频率
+            if "晚期" in severity or "严重" in severity:
+                follow_up.append("密切随访，必要时住院治疗")
+            else:
+                follow_up.append("定期门诊随访")
+            
+            # 基于年龄的常规随访
+            if patient_data.age >= 65:
+                follow_up.extend([
+                    "年度体检",
+                    "认知功能评估",
+                    "用药安全评估"
+                ])
+            
+            return list(set(follow_up))[:5]  # 去重并限制数量
+            
+        except Exception as e:
+            logger.error(f"❌ 生成随访计划失败: {e}")
+            return []
+
+    def _generate_clinical_alerts(self, patient_data: PatientData) -> List[str]:
+        """
+        生成临床警报
+        
+        Args:
+            patient_data: 患者数据
+            
+        Returns:
+            临床警报列表
+        """
+        alerts = []
+        
+        try:
+            # 生命体征异常警报
+            vital_signs = patient_data.current_visit.get("vital_signs", {})
+            
+            # 血压警报
+            if vital_signs.get("blood_pressure"):
+                try:
+                    bp = vital_signs["blood_pressure"]
+                    if "/" in bp:
+                        systolic = int(bp.split("/")[0].split()[0])
+                        diastolic = int(bp.split("/")[1].split()[0])
+                        
+                        if systolic >= 180 or diastolic >= 110:
+                            alerts.append("🚨 血压危象警报")
+                        elif systolic >= 140 or diastolic >= 90:
+                            alerts.append("⚠️ 高血压警报")
+                except:
+                    pass
+            
+            # 体温警报
+            if vital_signs.get("temperature"):
+                try:
+                    temp = float(vital_signs["temperature"].replace("°C", ""))
+                    if temp >= 39.0:
+                        alerts.append("🚨 高热警报")
+                    elif temp >= 38.5:
+                        alerts.append("⚠️ 发热警报")
+                except:
+                    pass
+            
+            # 实验室异常警报
+            lab_results = patient_data.current_visit.get("lab_results", {})
+            
+            # 白细胞异常
+            if lab_results.get("cbc", {}).get("wbc"):
+                try:
+                    wbc = float(lab_results["cbc"]["wbc"].split()[0])
+                    if wbc > 15.0:
+                        alerts.append("🚨 白细胞显著升高")
+                    elif wbc < 2.0:
+                        alerts.append("🚨 白细胞严重减少")
+                except:
+                    pass
+            
+            # 基于诊断的警报
+            primary_diagnosis = patient_data.assessment.get("primary_diagnosis", "").lower()
+            
+            if "转移" in primary_diagnosis:
+                alerts.append("🚨 肿瘤转移警报")
+            
+            if "晚期" in primary_diagnosis:
+                alerts.append("⚠️ 晚期疾病警报")
+            
+            # 基于年龄的高危警报
+            if patient_data.age >= 80:
+                alerts.append("⚠️ 高龄患者风险")
+            
+            # 基于症状的紧急警报
+            symptoms = patient_data.current_visit.get("symptoms", [])
+            emergency_symptoms = ["呼吸困难", "胸痛", "意识改变", "严重出血"]
+            
+            for symptom in symptoms:
+                if any(emergency in symptom for emergency in emergency_symptoms):
+                    alerts.append(f"🚨 紧急症状: {symptom}")
+                    break  # 只添加一次紧急警报
+            
+            return alerts[:5]  # 限制警报数量
+            
+        except Exception as e:
+            logger.error(f"❌ 生成临床警报失败: {e}")
+            return []
+
 
 # 全局患者工作空间实例
 patient_workspace_instance = PatientWorkspace()
@@ -795,4 +1059,3 @@ if __name__ == "__main__":
     
     # 运行测试
     asyncio.run(test_patient_workspace())
-

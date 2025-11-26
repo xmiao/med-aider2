@@ -396,9 +396,17 @@ class ConsultationStrategy(BaseStrategy):
             from ...agents.llm_instance import call_llm_with_response
             from ...core.config import config
             
-            # 构建填写模版的提示
+            # 首先尝试智能填写
+            smart_filled = await self._smart_fill_template(template, query, patient_context, consultation_info)
+            
+            # 如果智能填写成功，返回结果
+            if smart_filled and len(smart_filled) > len(template) * 0.8:  # 填写内容超过80%
+                self.logger.info("✅ 智能填写会诊申请单模版成功")
+                return smart_filled
+            
+            # 如果智能填写不充分，使用LLM增强填写
             fill_prompt = f"""
-请根据以下信息填写会诊申请单模版：
+请根据以下信息完善会诊申请单模版：
 
 用户查询：{query}
 
@@ -408,15 +416,21 @@ class ConsultationStrategy(BaseStrategy):
 患者上下文：
 {json.dumps(patient_context, ensure_ascii=False, indent=2) if patient_context.get("success") else "无患者上下文"}
 
-会诊申请单模版：
-{template}
+当前部分填写的模版：
+{smart_filled if smart_filled else template}
 
-请按照模版格式，基于提供的信息填写完整的会诊申请单。
-如果某些信息缺失，请根据医疗常识合理推断，并用[待确认]标记。
-确保填写的内容专业、准确、完整。
+请按照以下要求完善模版：
+1. 补充所有缺失的关键信息
+2. 确保医疗术语准确专业
+3. 基于患者临床数据生成合理的病情摘要
+4. 明确会诊目的和要求
+5. 如果某些信息确实缺失，请用[待确认]标记
+6. 保持模版格式不变
+
+请直接返回完整的填写后模版，不要添加额外说明。
             """
             
-            # 调用LLM填写模版
+            # 调用LLM完善模版
             response = await call_llm_with_response(
                 user_prompt=fill_prompt,
                 model=config.AGENT_MODEL,
@@ -425,14 +439,152 @@ class ConsultationStrategy(BaseStrategy):
             
             filled_template = response.choices[0].message.content
             
-            self.logger.info("✅ 成功填写会诊申请单模版")
+            self.logger.info("✅ LLM增强填写会诊申请单模版成功")
             
             return filled_template
             
         except Exception as e:
             self.logger.error(f"❌ 填写会诊申请单模版失败: {e}")
-            # 如果填写失败，返回原始模版并添加错误信息
-            return f"{template}\n\n⚠️ 模版填写失败: {e}\n\n原始查询: {query}"
+            # 如果填写失败，返回智能填写的结果或原始模版
+            if smart_filled:
+                return f"{smart_filled}\n\n⚠️ 模版填写过程中遇到问题，部分信息可能需要手动确认: {e}"
+            else:
+                return f"{template}\n\n⚠️ 模版填写失败: {e}\n\n原始查询: {query}"
+
+    async def _smart_fill_template(self, template: str, query: str,
+                                 patient_context: Dict[str, Any],
+                                 consultation_info: Dict[str, Any]) -> str:
+        """
+        智能填写模版（基于规则和数据）
+        
+        Args:
+            template: 模版内容
+            query: 用户查询
+            patient_context: 患者上下文
+            consultation_info: 会诊信息
+            
+        Returns:
+            智能填写后的模版
+        """
+        try:
+            filled_template = template
+            
+            # 获取当前时间
+            current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            
+            # 基础信息替换
+            filled_template = filled_template.replace("[待填写]", "")
+            filled_template = filled_template.replace("[申请时间]", current_time)
+            
+            # 如果有患者上下文，填写患者信息
+            if patient_context and patient_context.get("success"):
+                data_source = patient_context["data_source"]
+                
+                # 患者基本信息
+                patient_id = data_source.get("patient_id", "")
+                patient_name = data_source.get("patient_name", "")
+                age = data_source.get("basic_info", {}).get("age", "")
+                gender = data_source.get("basic_info", {}).get("gender", "")
+                
+                patient_info = f"{patient_name}，{age}岁{gender}性，ID: {patient_id}"
+                filled_template = filled_template.replace("[患者信息]", patient_info)
+                
+                # 临床数据
+                clinical_data = data_source.get("clinical_data", {})
+                current_status = data_source.get("current_status", {})
+                
+                # 主诉
+                chief_complaint = current_status.get("current_visit", {}).get("chief_complaint", "")
+                if chief_complaint:
+                    filled_template = filled_template.replace("[主诉]", chief_complaint)
+                
+                # 现病史
+                symptoms = current_status.get("current_visit", {}).get("symptoms", [])
+                if symptoms:
+                    symptoms_text = "；".join(symptoms[:3])  # 最多显示3个症状
+                    filled_template = filled_template.replace("[现病史]", f"患者主要症状包括：{symptoms_text}")
+                
+                # 既往史
+                medical_history = clinical_data.get("medical_history", {})
+                chronic_conditions = medical_history.get("chronic_conditions", [])
+                if chronic_conditions:
+                    history_text = "；".join(chronic_conditions)
+                    filled_template = filled_template.replace("[既往史]", f"既往患有：{history_text}")
+                
+                # 初步诊断
+                primary_diagnosis = clinical_data.get("assessment", {}).get("primary_diagnosis", "")
+                if primary_diagnosis:
+                    filled_template = filled_template.replace("[初步诊断]", primary_diagnosis)
+                
+                # 体格检查
+                physical_exam = current_status.get("current_visit", {}).get("physical_exam", {})
+                if physical_exam:
+                    exam_findings = []
+                    for location, finding in physical_exam.items():
+                        exam_findings.append(f"{location}：{finding}")
+                    if exam_findings:
+                        exam_text = "；".join(exam_findings)
+                        filled_template = filled_template.replace("[体格检查]", exam_text)
+                
+                # 辅助检查
+                lab_results = current_status.get("current_visit", {}).get("lab_results", {})
+                if lab_results:
+                    lab_findings = []
+                    for exam_type, result in lab_results.items():
+                        if isinstance(result, str):
+                            lab_findings.append(f"{exam_type}：{result}")
+                    if lab_findings:
+                        lab_text = "；".join(lab_findings[:3])  # 最多显示3个检查
+                        filled_template = filled_template.replace("[辅助检查]", lab_text)
+            
+            # 基于会诊信息填写
+            if consultation_info:
+                # 目标科室
+                target_dept = consultation_info.get("target_department", "")
+                if target_dept:
+                    filled_template = filled_template.replace("[会诊科室]", target_dept)
+                
+                # 会诊目的
+                consultation_reason = consultation_info.get("consultation_reason", "")
+                if consultation_reason:
+                    filled_template = filled_template.replace("[会诊目的]", consultation_reason)
+                
+                # 紧急程度
+                urgency = consultation_info.get("urgency", "normal")
+                if urgency == "urgent":
+                    filled_template = filled_template.replace("[期望会诊时间]", "尽快安排")
+                else:
+                    filled_template = filled_template.replace("[期望会诊时间]", "常规安排")
+                
+                # 会诊类型
+                consultation_type = consultation_info.get("consultation_type", "general")
+                if consultation_type == "multidisciplinary":
+                    filled_template = filled_template.replace("[需要多科室联合会诊]", "✓")
+                elif consultation_type == "bedside":
+                    filled_template = filled_template.replace("[需要床旁会诊]", "✓")
+                elif consultation_type == "remote":
+                    filled_template = filled_template.replace("[需要远程会诊]", "✓")
+            
+            # 基于查询信息补充
+            if "冠心病" in query:
+                filled_template = filled_template.replace("[申请科室]", "心内科")
+            elif "肿瘤" in query or "癌症" in query:
+                filled_template = filled_template.replace("[申请科室]", "肿瘤科")
+            elif "神经" in query:
+                filled_template = filled_template.replace("[申请科室]", "神经内科")
+            else:
+                filled_template = filled_template.replace("[申请科室]", "内科")
+            
+            # 申请医生（使用默认值）
+            filled_template = filled_template.replace("[申请医生]", "主治医师")
+            filled_template = filled_template.replace("[申请医生电话]", "待确认")
+            filled_template = filled_template.replace("[科室电话]", "待确认")
+            
+            return filled_template
+            
+        except Exception as e:
+            self.logger.error(f"❌ 智能填写模版失败: {e}")
+            return template  # 返回原始模版
 
     async def _generate_consultation_response(self, filled_template: str,
                                           consultation_info: Dict[str, Any],
@@ -715,4 +867,3 @@ class ConsultationStrategy(BaseStrategy):
         except Exception as e:
             self.logger.error(f"❌ 更新工作空间失败: {e}")
             return False
-

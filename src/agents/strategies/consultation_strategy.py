@@ -22,35 +22,6 @@ class ConsultationStrategy(BaseStrategy):
     def __init__(self, name: str = "consultation", emr_client=None, patient_workspace=None):
         """初始化会诊申请策略"""
         super().__init__(name, emr_client, patient_workspace)
-        
-        # 会诊申请关键词
-        self.consultation_keywords = [
-            "会诊", "转诊", "申请", "consultation", "referral", 
-            "多科室", "专家", "专科"
-        ]
-        
-        # 科室关键词映射
-        self.department_keywords = {
-            "心内科": ["心内科", "心脏", "心血管"],
-            "神经内科": ["神经内科", "神经", "头痛", "头晕"],
-            "呼吸科": ["呼吸科", "呼吸", "肺部", "咳嗽"],
-            "消化科": ["消化科", "消化", "胃肠", "腹痛"],
-            "内分泌科": ["内分泌科", "内分泌", "糖尿病", "甲状腺"],
-            "血液科": ["血液科", "血液", "贫血"],
-            "肾内科": ["肾内科", "肾脏", "肾"],
-            "风湿免疫科": ["风湿免疫科", "风湿", "免疫"],
-            "感染科": ["感染科", "感染", "发热"],
-            "肿瘤科": ["肿瘤科", "肿瘤", "癌症"],
-            "外科": ["外科", "手术"],
-            "骨科": ["骨科", "骨折", "关节"],
-            "妇产科": ["妇产科", "妇科", "产科"],
-            "儿科": ["儿科", "小儿", "儿童"],
-            "眼科": ["眼科", "眼睛", "视力"],
-            "耳鼻喉科": ["耳鼻喉科", "耳", "鼻", "喉"],
-            "皮肤科": ["皮肤科", "皮肤"],
-            "精神科": ["精神科", "心理", "抑郁"],
-            "中医科": ["中医科", "中医", "中药"]
-        }
 
     def get_priority(self) -> int:
         """获取优先级，会诊申请优先级中等"""
@@ -67,9 +38,9 @@ class ConsultationStrategy(BaseStrategy):
             "多科室", "专家", "专科"
         ]
 
-    def can_handle(self, query: str) -> bool:
+    async def can_handle(self, query: str) -> bool:
         """
-        判断是否能处理该查询
+        使用大模型分析判断是否能处理该查询
         
         Args:
             query: 用户查询
@@ -77,26 +48,58 @@ class ConsultationStrategy(BaseStrategy):
         Returns:
             是否能处理
         """
-        query_lower = query.lower().strip()
-        
-        # 检查是否包含会诊申请关键词
-        has_consultation_keyword = any(keyword in query_lower for keyword in self.consultation_keywords)
-        
-        # 检查是否包含科室关键词
-        has_department_keyword = any(
-            dept_keyword in query_lower 
-            for dept_keywords in self.department_keywords.values() 
-            for dept_keyword in dept_keywords
-        )
-        
-        # 检查是否是复杂的医疗场景（可能需要会诊）
-        is_complex_medical = (
-            len(query) > 50 and
-            any(keyword in query_lower for keyword in ["建议", "检查", "治疗", "诊断", "分析"]) and
-            any(keyword in query_lower for keyword in ["患者", "病人", "症状"])
-        )
-        
-        return has_consultation_keyword or (has_department_keyword and is_complex_medical)
+        try:
+            # 导入LLM调用函数
+            from ...agents.llm_instance import call_llm_with_response
+            from ...core.config import config
+            
+            # 使用大模型分析查询是否与会诊申请相关
+            analysis_prompt = f"""
+你是一个专业的医疗会诊申请分析专家。请分析以下用户查询是否与会诊申请相关。
+
+**用户查询**: {query}
+
+**分析要求**:
+请判断该查询是否属于以下任何一种情况：
+1. 明确的会诊申请请求（如"申请会诊"、"转诊"等）
+2. 需要专科医生意见的复杂医疗情况
+3. 涉及多科室协作的医疗问题
+4. 需要专家诊疗建议的病情
+5. 任何形式的医疗咨询或第二诊疗意见
+
+**判断标准**:
+- 会诊相关：包括会诊申请、转诊、专家咨询、多科室协作等
+- 非会诊相关：简单的症状描述、常规检查、基础治疗等
+
+**输出格式**:
+请直接返回 "true" 或 "false"，不要添加任何解释。
+
+请分析该查询是否与会诊申请相关：
+            """
+            
+            # 调用LLM进行分析
+            response = await call_llm_with_response(
+                user_prompt=analysis_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                max_tokens=10
+            )
+            
+            result = response.choices[0].message.content.strip().lower()
+            
+            # 解析LLM返回的结果
+            can_handle = result == "true"
+            
+            self.logger.info(f"🤖 大模型分析查询 '{query[:50]}...' 是否与会诊相关: {can_handle}")
+            
+            return can_handle
+            
+        except Exception as e:
+            self.logger.error(f"❌ 大模型分析查询失败: {e}")
+            # 如果大模型分析失败，使用简单的关键词匹配作为后备
+            query_lower = query.lower().strip()
+            fallback_keywords = ["会诊", "转诊", "申请", "consultation", "referral", "专家", "专科"]
+            return any(keyword in query_lower for keyword in fallback_keywords)
 
     async def execute(self, query: str, session_id: str, context_messages: List[Dict] = None, **kwargs) -> StrategyResult:
         """
@@ -114,21 +117,69 @@ class ConsultationStrategy(BaseStrategy):
         try:
             self.logger.info(f"📋 执行会诊申请策略: {query}")
             
-            # 获取患者上下文
+            # 步骤1: 首先获取会诊申请单模版（按照验证要求）
+            self.logger.info("🔍 步骤1: 获取会诊申请单模版...")
+            template_result = await self._get_consultation_template()
+            
+            if not template_result["success"]:
+                return self._create_result(
+                    success=False,
+                    response=f"❌ 获取会诊申请单模版失败: {template_result['error']}",
+                    session_id=session_id,
+                    error=template_result["error"]
+                )
+            
+            template = template_result["template"]
+            self.logger.info(f"✅ 成功获取模版: {template_result['template_name']}")
+            
+            # 步骤2: 获取患者上下文
+            self.logger.info("🔍 步骤2: 获取患者上下文...")
             patient_context = await self._get_patient_context(session_id)
             
-            # 解析会诊需求
-            consultation_info = self._parse_consultation_request(query)
+            # 步骤3: 解析会诊需求
+            self.logger.info("🔍 步骤3: 解析会诊需求...")
+            consultation_info = await self._parse_consultation_request(query)
             
-            # 执行会诊申请流程
-            result = await self._execute_consultation_process(
-                query, session_id, patient_context, consultation_info, context_messages
+            # 步骤4: 增强会诊信息，基于患者工作空间数据
+            self.logger.info("🔍 步骤4: 增强会诊信息...")
+            enhanced_consultation_info = await self._enhance_consultation_info(
+                consultation_info, patient_context, query
+            )
+            
+            # 步骤5: 基于患者上下文和查询信息填写模版（递归过程）
+            self.logger.info("🔍 步骤5: 填写会诊申请单模版（递归分析）...")
+            filled_template = await self._fill_consultation_template_recursive(
+                template, query, patient_context, enhanced_consultation_info, context_messages
+            )
+            
+            # 步骤6: 更新患者工作空间，记录会诊申请
+            self.logger.info("🔍 步骤6: 更新患者工作空间...")
+            await self._update_workspace_with_consultation(
+                session_id, enhanced_consultation_info, filled_template
+            )
+            
+            # 步骤7: 生成会诊申请响应
+            self.logger.info("🔍 步骤7: 生成最终响应...")
+            response = await self._generate_consultation_response(
+                filled_template, enhanced_consultation_info, patient_context
             )
             
             # 记录执行日志
-            self._log_execution(query, session_id, result)
+            self._log_execution(query, session_id, response)
             
-            return result
+            return self._create_result(
+                success=True,
+                response=response,
+                session_id=session_id,
+                data={
+                    "consultation_info": enhanced_consultation_info,
+                    "filled_template": filled_template,
+                    "template_used": template_result["template_name"],
+                    "patient_context_valid": patient_context.get("success", False),
+                    "workspace_updated": True,
+                    "recursive_analysis": True
+                }
+            )
             
         except Exception as e:
             self.logger.error(f"❌ 会诊申请策略执行失败: {e}")
@@ -139,9 +190,9 @@ class ConsultationStrategy(BaseStrategy):
                 error=f"会诊申请执行失败: {e}"
             )
 
-    def _parse_consultation_request(self, query: str) -> Dict[str, Any]:
+    async def _parse_consultation_request(self, query: str) -> Dict[str, Any]:
         """
-        解析会诊申请请求
+        使用大模型分析解析会诊申请请求
         
         Args:
             query: 用户查询
@@ -149,116 +200,103 @@ class ConsultationStrategy(BaseStrategy):
         Returns:
             解析后的会诊信息
         """
-        query_lower = query.lower().strip()
-        
-        consultation_info = {
-            "target_department": None,
-            "consultation_type": "general",
-            "urgency": "normal",
-            "reason": query,
-            "requires_template": True
-        }
-        
-        # 识别目标科室
-        for department, keywords in self.department_keywords.items():
-            if any(keyword in query_lower for keyword in keywords):
-                consultation_info["target_department"] = department
-                break
-        
-        # 识别紧急程度
-        if any(keyword in query_lower for keyword in ["紧急", "急", "急诊", "urgent"]):
-            consultation_info["urgency"] = "urgent"
-        elif any(keyword in query_lower for keyword in ["普通", "常规", "normal"]):
-            consultation_info["urgency"] = "normal"
-        
-        # 识别会诊类型
-        if any(keyword in query_lower for keyword in ["多科室", "联合会诊", "多学科"]):
-            consultation_info["consultation_type"] = "multidisciplinary"
-        elif any(keyword in query_lower for keyword in ["床旁", "床边", "bedside"]):
-            consultation_info["consultation_type"] = "bedside"
-        elif any(keyword in query_lower for keyword in ["远程", "telemedicine"]):
-            consultation_info["consultation_type"] = "remote"
-        
-        return consultation_info
+        try:
+            # 导入LLM调用函数
+            from ...agents.llm_instance import call_llm_with_response
+            from ...core.config import config
+            
+            # 使用大模型分析会诊请求
+            analysis_prompt = f"""
+你是一个专业的医疗会诊申请分析专家。请分析以下用户查询，提取会诊申请的关键信息。
 
-    async def _execute_consultation_process(self, query: str, session_id: str,
-                                        patient_context: Dict[str, Any],
-                                        consultation_info: Dict[str, Any],
-                                        context_messages: List[Dict]) -> StrategyResult:
+**用户查询**: {query}
+
+**分析要求**:
+请从查询中提取以下信息，并以JSON格式返回：
+
+1. **target_department**: 目标科室（如：心内科、神经内科、外科等，如果无法确定则为null）
+2. **consultation_type**: 会诊类型（可选值：general、multidisciplinary、bedside、remote）
+3. **urgency**: 紧急程度（可选值：urgent、normal、routine）
+4. **consultation_reason**: 会诊理由（简要说明为什么需要会诊）
+5. **special_requirements**: 特殊要求（如需要特定设备、特殊检查等）
+
+**科室参考列表**:
+心内科、神经内科、呼吸科、消化科、内分泌科、血液科、肾内科、风湿免疫科、感染科、肿瘤科、外科、骨科、妇产科、儿科、眼科、耳鼻喉科、皮肤科、精神科、中医科
+
+**会诊类型说明**:
+- general: 普通会诊
+- multidisciplinary: 多科室联合会诊
+- bedside: 床旁会诊
+- remote: 远程会诊
+
+**紧急程度说明**:
+- urgent: 紧急（需要尽快处理）
+- normal: 普通（常规安排）
+- routine: 常规（可以按正常流程）
+
+**输出格式**:
+请直接返回JSON格式的分析结果，不要添加任何解释。
+
+请分析该查询并返回JSON结果：
+            """
+            
+            # 调用LLM进行分析
+            response = await call_llm_with_response(
+                user_prompt=analysis_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                max_tokens=500
+            )
+            
+            # 解析LLM返回的JSON结果
+            try:
+                llm_result = json.loads(response.choices[0].message.content.strip())
+                
+                # 构建会诊信息
+                consultation_info = {
+                    "target_department": llm_result.get("target_department"),
+                    "consultation_type": llm_result.get("consultation_type", "general"),
+                    "urgency": llm_result.get("urgency", "normal"),
+                    "consultation_reason": llm_result.get("consultation_reason", query),
+                    "special_requirements": llm_result.get("special_requirements"),
+                    "reason": query,
+                    "requires_template": True,
+                    "analysis_method": "llm"
+                }
+                
+                self.logger.info(f"🤖 大模型解析会诊请求成功: {consultation_info}")
+                return consultation_info
+                
+            except json.JSONDecodeError as e:
+                self.logger.error(f"❌ 解析LLM返回的JSON失败: {e}")
+                # 如果JSON解析失败，返回默认值
+                return self._get_default_consultation_info(query)
+                
+        except Exception as e:
+            self.logger.error(f"❌ 大模型分析会诊请求失败: {e}")
+            # 如果大模型分析失败，返回默认值
+            return self._get_default_consultation_info(query)
+
+    def _get_default_consultation_info(self, query: str) -> Dict[str, Any]:
         """
-        执行会诊申请流程
+        获取默认会诊信息（后备方案）
         
         Args:
             query: 用户查询
-            session_id: 会话ID
-            patient_context: 患者上下文
-            consultation_info: 会诊信息
-            context_messages: 上下文消息列表
             
         Returns:
-            执行结果
+            默认会诊信息
         """
-        try:
-            # 步骤1: 验证患者上下文
-            validation_result = await self._validate_patient_context_for_consultation(patient_context)
-            if not validation_result["valid"]:
-                return self._create_result(
-                    success=False,
-                    response=f"❌ 会诊申请失败：{validation_result['error']}",
-                    session_id=session_id,
-                    error=validation_result["error"]
-                )
-            
-            # 步骤2: 获取会诊申请单模版
-            template_result = await self._get_consultation_template()
-            
-            if not template_result["success"]:
-                return template_result
-            
-            template = template_result["template"]
-            
-            # 步骤3: 增强会诊信息，基于患者工作空间数据
-            enhanced_consultation_info = await self._enhance_consultation_info(
-                consultation_info, patient_context, query
-            )
-            
-            # 步骤4: 基于患者上下文和查询信息填写模版
-            filled_template = await self._fill_consultation_template(
-                template, query, patient_context, enhanced_consultation_info, context_messages
-            )
-            
-            # 步骤5: 更新患者工作空间，记录会诊申请
-            await self._update_workspace_with_consultation(
-                session_id, enhanced_consultation_info, filled_template
-            )
-            
-            # 步骤6: 生成会诊申请响应
-            response = await self._generate_consultation_response(
-                filled_template, enhanced_consultation_info, patient_context
-            )
-            
-            return self._create_result(
-                success=True,
-                response=response,
-                session_id=session_id,
-                data={
-                    "consultation_info": enhanced_consultation_info,
-                    "filled_template": filled_template,
-                    "template_used": template_result["template_name"],
-                    "patient_context_valid": True,
-                    "workspace_updated": True
-                }
-            )
-            
-        except Exception as e:
-            self.logger.error(f"❌ 会诊申请流程执行失败: {e}")
-            return self._create_result(
-                success=False,
-                response="会诊申请流程执行失败",
-                session_id=session_id,
-                error=f"会诊申请流程执行失败: {e}"
-            )
-
+        return {
+            "target_department": None,
+            "consultation_type": "general",
+            "urgency": "normal",
+            "consultation_reason": query,
+            "special_requirements": None,
+            "reason": query,
+            "requires_template": True,
+            "analysis_method": "fallback"
+        }
 
     async def _get_consultation_template(self) -> Dict[str, Any]:
         """
@@ -374,12 +412,12 @@ class ConsultationStrategy(BaseStrategy):
 - **科室电话**: [待填写]
         """.strip()
 
-    async def _fill_consultation_template(self, template: str, query: str,
-                                      patient_context: Dict[str, Any],
-                                      consultation_info: Dict[str, Any],
-                                      context_messages: List[Dict]) -> str:
+    async def _fill_consultation_template_recursive(self, template: str, query: str,
+                                               patient_context: Dict[str, Any],
+                                               consultation_info: Dict[str, Any],
+                                               context_messages: List[Dict]) -> str:
         """
-        填写会诊申请单模版
+        递归填写会诊申请单模版
         
         Args:
             template: 模版内容
@@ -389,67 +427,93 @@ class ConsultationStrategy(BaseStrategy):
             context_messages: 上下文消息列表
             
         Returns:
-            填写后的模版
+            递归填写后的模版
         """
         try:
+            self.logger.info("🔄 开始递归填写会诊申请单模版...")
+            
             # 导入LLM调用函数
             from ...agents.llm_instance import call_llm_with_response
             from ...core.config import config
             
-            # 首先尝试智能填写
+            # 第一轮：智能填写基础信息
+            self.logger.info("🔄 第一轮：智能填写基础信息...")
             smart_filled = await self._smart_fill_template(template, query, patient_context, consultation_info)
             
-            # 如果智能填写成功，返回结果
-            if smart_filled and len(smart_filled) > len(template) * 0.8:  # 填写内容超过80%
-                self.logger.info("✅ 智能填写会诊申请单模版成功")
-                return smart_filled
+            # 第二轮：基于患者工作空间数据进行深度分析
+            self.logger.info("🔄 第二轮：基于患者工作空间数据进行深度分析...")
+            if patient_context and patient_context.get("success"):
+                enhanced_filled = await self._enhance_template_with_workspace_data(
+                    smart_filled, patient_context, consultation_info, query
+                )
+            else:
+                enhanced_filled = smart_filled
             
-            # 如果智能填写不充分，使用LLM增强填写
-            fill_prompt = f"""
-请根据以下信息完善会诊申请单模版：
+            # 第三轮：LLM递归完善
+            self.logger.info("🔄 第三轮：LLM递归完善模版...")
+            recursive_prompt = f"""
+你是一个专业的医疗会诊申请专家。请基于以下信息，递归完善会诊申请单模版。
 
-用户查询：{query}
+**用户原始查询**: {query}
 
-会诊信息：
+**会诊信息**: 
 {json.dumps(consultation_info, ensure_ascii=False, indent=2)}
 
-患者上下文：
+**患者上下文**: 
 {json.dumps(patient_context, ensure_ascii=False, indent=2) if patient_context.get("success") else "无患者上下文"}
 
-当前部分填写的模版：
-{smart_filled if smart_filled else template}
+**当前模版状态**: 
+{enhanced_filled}
 
-请按照以下要求完善模版：
-1. 补充所有缺失的关键信息
-2. 确保医疗术语准确专业
-3. 基于患者临床数据生成合理的病情摘要
-4. 明确会诊目的和要求
-5. 如果某些信息确实缺失，请用[待确认]标记
-6. 保持模版格式不变
+**递归完善要求**:
+1. **深度分析**: 基于患者临床数据，进行深度医疗推理
+2. **完整性检查**: 确保所有必要字段都已填写
+3. **专业性提升**: 使用准确的医学术语和表达
+4. **逻辑一致性**: 确保各部分信息逻辑一致
+5. **临床合理性**: 基于患者病情，填写合理的会诊理由和要求
 
-请直接返回完整的填写后模版，不要添加额外说明。
+**特别关注**:
+- 如果患者有复杂病史，请在病情摘要中详细描述
+- 如果涉及多科室协作，请在特殊要求中明确说明
+- 如果病情紧急，请在会诊要求中强调紧急性
+- 基于患者的诊断和症状，提供具体的会诊目的
+
+**输出要求**:
+- 直接返回完整的填写后模版
+- 保持原有的Markdown格式
+- 不要添加额外的解释或说明
+- 确保医疗术语的准确性和专业性
+
+请开始递归完善会诊申请单模版：
             """
             
-            # 调用LLM完善模版
+            # 调用LLM进行递归完善
             response = await call_llm_with_response(
-                user_prompt=fill_prompt,
+                user_prompt=recursive_prompt,
                 model=config.AGENT_MODEL,
-                temperature=0.1
+                temperature=0.1,
+                max_tokens=2000
             )
             
-            filled_template = response.choices[0].message.content
+            final_template = response.choices[0].message.content.strip()
             
-            self.logger.info("✅ LLM增强填写会诊申请单模版成功")
+            # 第四轮：最终验证和完善
+            self.logger.info("🔄 第四轮：最终验证和完善...")
+            verified_template = await self._verify_and_finalize_template(
+                final_template, patient_context, consultation_info, query
+            )
             
-            return filled_template
+            self.logger.info("✅ 递归填写会诊申请单模版完成")
+            return verified_template
             
         except Exception as e:
-            self.logger.error(f"❌ 填写会诊申请单模版失败: {e}")
-            # 如果填写失败，返回智能填写的结果或原始模版
-            if smart_filled:
-                return f"{smart_filled}\n\n⚠️ 模版填写过程中遇到问题，部分信息可能需要手动确认: {e}"
-            else:
-                return f"{template}\n\n⚠️ 模版填写失败: {e}\n\n原始查询: {query}"
+            self.logger.error(f"❌ 递归填写会诊申请单模版失败: {e}")
+            # 如果递归填写失败，返回智能填写的结果
+            try:
+                smart_filled = await self._smart_fill_template(template, query, patient_context, consultation_info)
+                return smart_filled if smart_filled else template
+            except:
+                return template
 
     async def _smart_fill_template(self, template: str, query: str,
                                  patient_context: Dict[str, Any],
@@ -586,6 +650,151 @@ class ConsultationStrategy(BaseStrategy):
             self.logger.error(f"❌ 智能填写模版失败: {e}")
             return template  # 返回原始模版
 
+    async def _enhance_template_with_workspace_data(self, template: str, 
+                                                  patient_context: Dict[str, Any],
+                                                  consultation_info: Dict[str, Any],
+                                                  query: str) -> str:
+        """
+        基于患者工作空间数据增强模版
+        
+        Args:
+            template: 当前模版
+            patient_context: 患者上下文
+            consultation_info: 会诊信息
+            query: 用户查询
+            
+        Returns:
+            增强后的模版
+        """
+        try:
+            enhanced_template = template
+            
+            if patient_context and patient_context.get("success"):
+                data_source = patient_context["data_source"]
+                
+                # 获取增强的临床上下文
+                if hasattr(data_source, 'enhanced_context'):
+                    enhanced_context = data_source.enhanced_context
+                    
+                    # 基于临床摘要增强病情摘要
+                    if enhanced_context.get("clinical_summary"):
+                        enhanced_template = enhanced_template.replace(
+                            "[现病史]", 
+                            f"临床摘要：{enhanced_context['clinical_summary']}"
+                        )
+                    
+                    # 基于风险因素增强会诊理由
+                    if enhanced_context.get("risk_factors"):
+                        risk_factors = enhanced_context["risk_factors"]
+                        if risk_factors:
+                            risk_text = "；".join(risk_factors[:3])  # 最多显示3个风险因素
+                            enhanced_template = enhanced_template.replace(
+                                "[会诊目的]", 
+                                f"评估风险因素：{risk_text}"
+                            )
+                    
+                    # 基于关键发现增强体格检查
+                    if enhanced_context.get("key_findings"):
+                        key_findings = enhanced_context["key_findings"]
+                        if key_findings:
+                            findings_text = "；".join(key_findings[:3])  # 最多显示3个关键发现
+                            enhanced_template = enhanced_template.replace(
+                                "[体格检查]", 
+                                f"关键发现：{findings_text}"
+                            )
+                    
+                    # 基于会诊需求增强特殊要求
+                    if enhanced_context.get("consultation_needs"):
+                        consultation_needs = enhanced_context["consultation_needs"]
+                        if consultation_needs:
+                            needs_text = "；".join(consultation_needs[:2])  # 最多显示2个会诊需求
+                            enhanced_template = enhanced_template.replace(
+                                "[其他特殊要求: [请说明]]", 
+                                f"会诊需求：{needs_text}"
+                            )
+                    
+                    # 基于紧急程度调整期望会诊时间
+                    if enhanced_context.get("urgency_level"):
+                        urgency = enhanced_context["urgency_level"]
+                        if urgency == "high":
+                            enhanced_template = enhanced_template.replace(
+                                "[期望会诊时间]", 
+                                "紧急安排（24小时内）"
+                            )
+                        elif urgency == "medium":
+                            enhanced_template = enhanced_template.replace(
+                                "[期望会诊时间]", 
+                                "优先安排（48小时内）"
+                            )
+            
+            return enhanced_template
+            
+        except Exception as e:
+            self.logger.error(f"❌ 基于工作空间数据增强模版失败: {e}")
+            return template
+
+    async def _verify_and_finalize_template(self, template: str,
+                                        patient_context: Dict[str, Any],
+                                        consultation_info: Dict[str, Any],
+                                        query: str) -> str:
+        """
+        验证和最终化模版
+        
+        Args:
+            template: 待验证的模版
+            patient_context: 患者上下文
+            consultation_info: 会诊信息
+            query: 用户查询
+            
+        Returns:
+            验证后的最终模版
+        """
+        try:
+            # 导入LLM调用函数
+            from ...agents.llm_instance import call_llm_with_response
+            from ...core.config import config
+            
+            verification_prompt = f"""
+请验证和完善以下会诊申请单模版：
+
+**原始查询**: {query}
+
+**待验证模版**:
+{template}
+
+**验证要求**:
+1. 检查所有必要字段是否已填写
+2. 验证医疗术语的准确性
+3. 确保信息的逻辑一致性
+4. 检查格式是否正确
+5. 确保符合会诊申请的专业标准
+
+**完善要求**:
+- 如果发现未填写的字段，请合理补充
+- 如果有格式错误，请修正
+- 如果医疗术语不准确，请修正
+- 如果信息不一致，请调整
+
+请直接返回最终完善的模版，不要添加说明。
+            """
+            
+            # 调用LLM进行验证和完善
+            response = await call_llm_with_response(
+                user_prompt=verification_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.05,  # 更低的温度，确保准确性
+                max_tokens=2000
+            )
+            
+            final_template = response.choices[0].message.content.strip()
+            
+            self.logger.info("✅ 模版验证和完善完成")
+            return final_template
+            
+        except Exception as e:
+            self.logger.error(f"❌ 验证和完善模版失败: {e}")
+            return template  # 返回原始模版
+
     async def _generate_consultation_response(self, filled_template: str,
                                           consultation_info: Dict[str, Any],
                                           patient_context: Dict[str, Any]) -> str:
@@ -608,16 +817,16 @@ class ConsultationStrategy(BaseStrategy):
             ]
             
             # 添加会诊信息摘要
-            if consultation_info["target_department"]:
+            if consultation_info.get("target_department"):
                 response_lines.append(f"🏥 目标科室: {consultation_info['target_department']}")
             
-            if consultation_info["urgency"] == "urgent":
+            if consultation_info.get("urgency") == "urgent":
                 response_lines.append("🚨 紧急程度: 紧急")
             else:
                 response_lines.append("⏰ 紧急程度: 普通")
             
             response_lines.extend([
-                f"📝 会诊类型: {consultation_info['consultation_type']}",
+                f"📝 会诊类型: {consultation_info.get('consultation_type', 'general')}",
                 ""
             ])
             
@@ -656,55 +865,6 @@ class ConsultationStrategy(BaseStrategy):
         except Exception as e:
             self.logger.error(f"❌ 生成会诊申请响应失败: {e}")
             return f"❌ 生成会诊申请响应失败: {e}"
-
-    async def _validate_patient_context_for_consultation(self, patient_context: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        验证患者上下文是否适合会诊申请
-        
-        Args:
-            patient_context: 患者上下文
-            
-        Returns:
-            验证结果
-        """
-        try:
-            if not patient_context or not patient_context.get("success"):
-                return {
-                    "valid": False,
-                    "error": "未找到患者上下文，请先打开患者记录"
-                }
-            
-            data_source = patient_context.get("data_source", {})
-            
-            # 检查必要的基础信息
-            if not data_source.get("patient_id"):
-                return {
-                    "valid": False,
-                    "error": "患者ID缺失，无法进行会诊申请"
-                }
-            
-            if not data_source.get("patient_name"):
-                return {
-                    "valid": False,
-                    "error": "患者姓名缺失，无法进行会诊申请"
-                }
-            
-            # 检查临床数据
-            clinical_data = data_source.get("clinical_data", {})
-            if not clinical_data:
-                return {
-                    "valid": False,
-                    "error": "患者临床数据缺失，请确保患者记录完整"
-                }
-            
-            return {"valid": True}
-            
-        except Exception as e:
-            self.logger.error(f"❌ 验证患者上下文失败: {e}")
-            return {
-                "valid": False,
-                "error": f"验证患者上下文失败: {e}"
-            }
 
     async def _enhance_consultation_info(self, consultation_info: Dict[str, Any],
                                       patient_context: Dict[str, Any], query: str) -> Dict[str, Any]:
@@ -831,7 +991,7 @@ class ConsultationStrategy(BaseStrategy):
             if self.patient_workspace:
                 # 创建会诊申请记录
                 consultation_record = {
-                    "timestamp": datetime.now().isoformat(),
+                    "timestamp": datetime.datetime.now().isoformat(),
                     "consultation_info": consultation_info,
                     "filled_template": filled_template,
                     "status": "pending"
@@ -866,4 +1026,4 @@ class ConsultationStrategy(BaseStrategy):
                 
         except Exception as e:
             self.logger.error(f"❌ 更新工作空间失败: {e}")
-            return False
+

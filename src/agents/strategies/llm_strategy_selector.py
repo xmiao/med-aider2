@@ -237,15 +237,23 @@ class LLMStrategySelector:
 **可用策略**:
 {self._format_strategies_for_llm()}
 
-**选择标准**:
-1. 查询的复杂度和深度 (1-10分，10分为最复杂)
-2. 是否需要递归分析 (多步骤、多层次的推理)
-3. 是否涉及工具调用 (需要调用外部系统或API)
-4. 是否为简单命令操作 (单一、明确的指令)
-5. 是否需要多科室协作 (会诊、多学科讨论)
-6. 是否为一般性医疗咨询 (常规健康问题)
-7. 是否涉及工作空间操作 (患者数据管理)
-8. 临床场景匹配度 (与检测到的临床场景的匹配程度)
+**选择标准** (优先采用递归策略):
+1. **优先考虑递归分析**: 对于任何复杂的医疗查询，优先考虑使用递归策略进行深度分析
+2. 查询的复杂度和深度 (1-10分，10分为最复杂)
+3. 是否需要递归分析 (多步骤、多层次的推理) - 复杂度>=6分时强烈推荐
+4. 是否涉及工具调用 (需要调用外部系统或API)
+5. 是否为简单命令操作 (单一、明确的指令) - 仅在非常简单时使用
+6. 是否需要多科室协作 (会诊、多学科讨论)
+7. 是否为一般性医疗咨询 (常规健康问题)
+8. 是否涉及工作空间操作 (患者数据管理)
+9. 临床场景匹配度 (与检测到的临床场景的匹配程度)
+
+**递归策略优先原则**:
+- 复杂度评分 >= 6分: 优先选择递归策略
+- 涉及多症状/多疾病: 优先选择递归策略
+- 需要深度医疗推理: 优先选择递归策略
+- 诊断不确定性高: 优先选择递归策略
+- 治疗方案复杂: 优先选择递归策略
 
 **分析要求**:
 1. 仔细分析查询的主要特征和意图
@@ -336,21 +344,27 @@ class LLMStrategySelector:
         # 基于临床场景的关键词匹配
         query_lower = query.lower()
         
-        if any(keyword in query_lower for keyword in ["打开", "显示", "查看", "获取"]):
-            strategy = "simple_command"
-            reasoning = "基于关键词匹配选择简单命令策略"
-        elif any(keyword in query_lower for keyword in ["会诊", "申请", "协作"]):
-            strategy = "consultation"
-            reasoning = "基于关键词匹配选择会诊策略"
-        elif clinical_context["base_complexity"] >= 7:
+        # 优先采用递归策略的回退逻辑 - 特别针对会诊申请场景
+        if any(keyword in query_lower for keyword in ["会诊", "申请", "协作"]):
+            # 会诊申请优先使用递归策略进行深度分析
             strategy = "recursive"
-            reasoning = f"基于临床复杂度评分({clinical_context['base_complexity']})选择递归策略"
-        elif any(keyword in query_lower for keyword in ["检查", "化验", "影像"]):
+            reasoning = "会诊申请需要深度分析，优先选择递归策略"
+        elif clinical_context["base_complexity"] >= 5:  # 进一步降低递归阈值
+            strategy = "recursive"
+            reasoning = f"基于临床复杂度评分({clinical_context['base_complexity']})优先选择递归策略"
+        elif any(keyword in query_lower for keyword in ["打开", "显示", "查看", "获取"]) and len(query.split()) <= 4:
+            strategy = "simple_command"
+            reasoning = "基于关键词匹配选择简单命令策略（短命令）"
+        elif any(keyword in query_lower for keyword in ["检查", "化验", "影像", "CT", "MRI", "X光"]):
             strategy = "tool_call"
             reasoning = "基于关键词匹配选择工具调用策略"
+        elif len(clinical_context["detected_scenarios"]) >= 2:
+            strategy = "recursive"
+            reasoning = f"基于多临床场景({', '.join(clinical_context['detected_scenarios'])})选择递归策略"
         else:
-            strategy = "standard"
-            reasoning = "使用默认标准推理策略"
+            # 默认使用递归策略进行深度分析
+            strategy = "recursive"
+            reasoning = "默认使用递归策略进行深度医疗分析"
         
         return StrategySelection(
             strategy=strategy,
@@ -411,4 +425,3 @@ async def get_query_complexity(query: str) -> int:
         复杂度评分 (1-10)
     """
     selection = await determine_execution_strategy(query)
-    return selection.query_analysis.complexity_score

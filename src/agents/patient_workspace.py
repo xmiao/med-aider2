@@ -713,7 +713,6 @@ class PatientWorkspace:
             return {}
 
 
-
 # 全局患者工作空间实例
 patient_workspace_instance = PatientWorkspace()
 
@@ -722,9 +721,6 @@ def get_patient_workspace_tools():
     """获取患者工作空间工具实例"""
     from .patient_workspace_tools import PatientWorkspaceTools
     return PatientWorkspaceTools(patient_workspace_instance)
-
-# 为全局实例创建操作工具
-
 
 
 async def test_patient_workspace():
@@ -799,3 +795,4 @@ if __name__ == "__main__":
     
     # 运行测试
     asyncio.run(test_patient_workspace())
+

@@ -70,6 +70,12 @@ class SimpleCommandStrategy(BaseStrategy):
         for cmd_key in self.command_mappings.keys():
             if cmd_key in query_lower:
                 return True
+        
+        # 检查是否是患者操作命令
+        patient_commands = ["打开", "open", "查看", "view", "获取", "get", "搜索", "search"]
+        for cmd in patient_commands:
+            if query_lower.startswith(cmd) or f" {cmd} " in query_lower:
+                return True
                 
         # 检查是否是极短的命令（可能是缩写）
         if len(query.strip()) <= 3:
@@ -169,11 +175,74 @@ class SimpleCommandStrategy(BaseStrategy):
         elif command == "exit":
             return await self._handle_exit(session_id)
         else:
+            # 处理患者操作命令
+            return await self._handle_patient_operation(original_query, session_id)
+
+    async def _handle_patient_operation(self, query: str, session_id: str) -> StrategyResult:
+        """处理患者操作命令"""
+        try:
+            query_lower = query.lower().strip()
+            
+            # 打开患者
+            if query_lower.startswith("打开") or query_lower.startswith("open"):
+                # 提取患者ID
+                parts = query.split()
+                if len(parts) >= 2:
+                    patient_id = parts[1]
+                    if self.patient_workspace:
+                        result = await self.patient_workspace.open_patient(patient_id, session_id)
+                        if result['success']:
+                            return self._create_result(
+                                success=True,
+                                response=f"✅ {result['message']}",
+                                session_id=session_id,
+                                data=result
+                            )
+                        else:
+                            return self._create_result(
+                                success=False,
+                                response=f"❌ {result['error']}",
+                                session_id=session_id,
+                                error=result['error']
+                            )
+                    else:
+                        return self._create_result(
+                            success=False,
+                            response="❌ 患者工作空间未初始化",
+                            session_id=session_id,
+                            error="患者工作空间未初始化"
+                        )
+                else:
+                    return self._create_result(
+                        success=False,
+                        response="❌ 请指定患者ID，例如：打开 P001",
+                        session_id=session_id,
+                        error="缺少患者ID参数"
+                    )
+            
+            # 查看信息
+            elif query_lower.startswith("查看") or query_lower.startswith("获取") or query_lower.startswith("搜索"):
+                return self._create_result(
+                    success=True,
+                    response="🔍 信息查询功能正在开发中，请稍后再试",
+                    session_id=session_id,
+                    data={"action": "info_query", "query": query}
+                )
+            
+            else:
+                return self._create_result(
+                    success=False,
+                    response=f"❌ 无法识别的患者操作命令: {query}",
+                    session_id=session_id,
+                    error=f"未知命令: {query}"
+                )
+                
+        except Exception as e:
             return self._create_result(
                 success=False,
-                response=f"未知命令: {command}",
+                response="❌ 患者操作执行失败",
                 session_id=session_id,
-                error=f"未实现的命令: {command}"
+                error=f"执行失败: {e}"
             )
 
     async def _handle_clear_memory(self, session_id: str) -> StrategyResult:
@@ -341,5 +410,5 @@ class SimpleCommandStrategy(BaseStrategy):
             success=True,
             response="👋 感谢使用医疗助手，再见！",
             session_id=session_id,
-            data={"action": "exit", "session_id": session_id}
+
         )

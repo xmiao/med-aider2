@@ -1,11 +1,13 @@
 """
 策略工厂类
 负责创建、管理和选择合适的推理策略
+使用LLM驱动的智能策略选择
 """
 
 import logging
 from typing import Dict, List, Optional, Type
 from .base_strategy import BaseStrategy, StrategyResult
+from .llm_strategy_selector import determine_execution_strategy
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +16,7 @@ class StrategyFactory:
     """
     策略工厂类
     
-    负责策略的注册、创建和选择
+    负责策略的注册、创建和智能选择
     """
 
     def __init__(self):
@@ -77,9 +79,9 @@ class StrategyFactory:
         """
         return self._strategy_instances.get(strategy_name)
 
-    def select_strategy(self, query: str, emr_client=None, patient_workspace=None) -> Optional[BaseStrategy]:
+    async def select_strategy(self, query: str, emr_client=None, patient_workspace=None) -> Optional[BaseStrategy]:
         """
-        根据查询选择最合适的策略
+        使用LLM智能选择策略
         
         Args:
             query: 用户查询
@@ -88,6 +90,45 @@ class StrategyFactory:
             
         Returns:
             最合适的策略实例或None
+        """
+        try:
+            # 使用LLM选择策略
+            selection = await determine_execution_strategy(query)
+            
+            # 创建策略实例
+            strategy_instance = self.create_strategy(
+                selection.strategy, 
+                emr_client, 
+                patient_workspace
+            )
+            
+            if strategy_instance:
+                self.logger.info(f"✅ LLM选择策略: {selection.strategy} (置信度: {selection.confidence:.2f})")
+                self.logger.info(f"📝 选择理由: {selection.reasoning}")
+                
+                # 记录策略选择信息到策略实例
+                strategy_instance.selection_info = selection
+                
+                return strategy_instance
+            else:
+                self.logger.error(f"❌ 无法创建策略实例: {selection.strategy}")
+                return self._fallback_strategy_selection(query, emr_client, patient_workspace)
+                
+        except Exception as e:
+            self.logger.error(f"❌ LLM策略选择失败，回退到传统方法: {e}")
+            return self._fallback_strategy_selection(query, emr_client, patient_workspace)
+
+    def _fallback_strategy_selection(self, query: str, emr_client=None, patient_workspace=None) -> Optional[BaseStrategy]:
+        """
+        回退策略选择（传统方法）
+        
+        Args:
+            query: 用户查询
+            emr_client: EMR客户端
+            patient_workspace: 患者工作空间
+            
+        Returns:
+            策略实例或None
         """
         suitable_strategies = []
         
@@ -120,7 +161,7 @@ class StrategyFactory:
         # 缓存策略实例
         self._strategy_instances[selected_strategy.name] = selected_strategy
         
-        self.logger.info(f"✅ 选择策略: {selected_strategy.name} (优先级: {selected_strategy.get_priority()})")
+        self.logger.info(f"✅ 回退选择策略: {selected_strategy.name} (优先级: {selected_strategy.get_priority()})")
         return selected_strategy
 
     def get_all_strategies(self) -> List[str]:

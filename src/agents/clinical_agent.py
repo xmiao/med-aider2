@@ -20,7 +20,6 @@ from src.core.config import config
 from src.utils.helpers import *
 from src.utils.optimizations import time_operation
 
-
 logger = logging.getLogger(__name__)
 
 

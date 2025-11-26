@@ -77,19 +77,25 @@ class StandardReasoningStrategy(BaseStrategy):
             "患者", "病人", "疾病", "症状", "治疗", "药物", "检查", "诊断"
         ])
         
-        # 检查是否是问句
+        # 检查是否是问句或陈述性查询
         is_question = (
             query_lower.endswith("?") or 
             query_lower.endswith("？") or
             any(keyword in query_lower for keyword in ["什么", "如何", "为什么", "怎样", "是否"])
         )
         
+        # 检查是否是陈述性医疗查询（如"可能的诊断"、"症状分析"等）
+        is_statement_query = (
+            any(keyword in query_lower for keyword in ["可能的", "分析", "评估", "建议"]) and
+            any(keyword in query_lower for keyword in ["诊断", "症状", "治疗", "检查"])
+        )
+        
         # 检查查询长度（避免太短的查询）
-        is_reasonable_length = len(query.strip()) >= 5
+        is_reasonable_length = len(query.strip()) >= 3
         
         return (
             (has_reasoning_keyword or is_medical_query) and 
-            is_question and 
+            (is_question or is_statement_query) and 
             is_reasonable_length
         )
 
@@ -390,54 +396,52 @@ class StandardReasoningStrategy(BaseStrategy):
         Returns:
             推理提示
         """
-        prompt = f"""
-你是一名专业的医疗AI助手，请对以下医疗查询进行标准推理分析。
+        prompt = f"""你是一名专业的医疗AI助手，请对以下医疗查询进行标准推理分析。
 
 **用户查询**: {query}
 
 **查询分析**:
-- 主要类型: {query_analysis['primary_type']}
-            """
+- 主要类型: {query_analysis['primary_type']}"""
         
         if query_analysis.get('all_types'):
             prompt += f"- 相关类型: {', '.join(query_analysis['all_types'])}\n"
         
         prompt += f"""
 - 紧急程度: {query_analysis['urgency_level']}
-- 复杂程度: {query_analysis['complexity_level']}
-"""
+- 复杂程度: {query_analysis['complexity_level']}"""
         
         # 添加患者上下文
         if reasoning_context.get("patient_summary"):
             patient_info = reasoning_context["patient_summary"]
             prompt += f"""
+
 **患者上下文**:
 - 患者ID: {patient_info.get('patient_id', '未知')}
 - 姓名: {patient_info.get('patient_name', '未知')}
 - 年龄: {patient_info.get('age', '未知')}
 - 性别: {patient_info.get('gender', '未知')}
-- 关键状况: {', '.join(patient_info.get('key_conditions', []))}
-"""
+- 关键状况: {', '.join(patient_info.get('key_conditions', []))}"""
         
         # 添加推理指导原则
         guidelines = reasoning_context.get("reasoning_guidelines", [])
         if guidelines:
             prompt += f"""
+
 **推理指导原则**:
-{chr(10).join(f'{i+1}. {guideline}' for i, guideline in enumerate(guidelines))}
-"""
+{chr(10).join(f'{i+1}. {guideline}' for i, guideline in enumerate(guidelines))}"""
         
         # 添加对话历史
         if reasoning_context.get("conversation_history"):
             prompt += """
-**对话历史**:
-"""
+
+**对话历史**:"""
             for i, msg in enumerate(reasoning_context["conversation_history"]):
                 role = msg.get("role", "unknown")
                 content = msg.get("content", "")[:100]  # 限制长度
                 prompt += f"- {role}: {content}...\n"
         
         prompt += f"""
+
 **推理要求**:
 1. 请基于提供的上下文和指导原则进行专业分析
 2. 根据查询类型提供针对性的回答
@@ -460,8 +464,7 @@ class StandardReasoningStrategy(BaseStrategy):
 ## ⚠️ 重要提醒
 [提供必要的注意事项和就医建议]
 
-请开始你的推理分析：
-"""
+请开始你的推理分析："""
         
         return prompt
 
@@ -520,8 +523,7 @@ class StandardReasoningStrategy(BaseStrategy):
                 response = reasoning_result["raw_reasoning"]
                 
                 # 添加响应头部
-                header = f"""
-🧠 **标准医疗推理分析**
+                header = f"""🧠 **标准医疗推理分析**
 
 📝 **查询类型**: {query_analysis['primary_type']}
 🎯 **紧急程度**: {query_analysis['urgency_level']}
@@ -533,31 +535,25 @@ class StandardReasoningStrategy(BaseStrategy):
 
 ---
 
-*本分析基于AI标准推理生成，仅供参考，具体诊疗请咨询专业医生。*
-"""
+*本分析基于AI标准推理生成，仅供参考，具体诊疗请咨询专业医生。*"""
                 
                 return header
             else:
                 # 如果推理失败，返回错误信息
-                return f"""
-🧠 **标准医疗推理分析**
+                return f"""🧠 **标准医疗推理分析**
 
 ⚠️ 推理分析执行失败
 
 错误信息: {reasoning_result.get('error', '未知错误')}
 
-请重新描述您的问题，或咨询专业医生获取帮助。
-"""
+请重新描述您的问题，或咨询专业医生获取帮助。"""
                 
         except Exception as e:
             self.logger.error(f"❌ 生成结构化响应失败: {e}")
-            return f"""
-🧠 **标准医疗推理分析**
+            return f"""🧠 **标准医疗推理分析**
 
 ⚠️ 响应生成失败: {e}
 
 原始查询: {query}
 
-请稍后重试或联系技术支持。
-"""
-
+请重新描述您的问题，或咨询专业医生获取帮助。"""

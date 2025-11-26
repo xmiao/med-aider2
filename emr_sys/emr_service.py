@@ -908,8 +908,15 @@ class UnifiedEMRService:
             try:
                 # 调用工具处理函数 - 修复函数签名问题
                 handler = TOOL_REGISTRY[request.tool_name]["handler"]
-                # 传递EMRService实例作为第一个参数
-                result_text = await handler(self.emr_service, request.arguments)
+                # 检查函数签名，决定如何传递参数
+                import inspect
+                sig = inspect.signature(handler)
+                if len(sig.parameters) == 1:
+                    # 函数只需要arguments参数
+                    result_text = await handler(request.arguments)
+                else:
+                    # 函数需要self和arguments参数
+
 
                 return ToolResponse(success=True, result=result_text)
 

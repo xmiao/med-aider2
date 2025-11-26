@@ -43,7 +43,6 @@ class StrategicReasoningChain:
 
     def _ensure_strategies_registered(self):
         """确保所有策略已注册"""
-        # 策略工厂会自动注册策略，但我们可以确保这一点
         registered_strategies = strategy_factory.get_all_strategies()
         self.logger.info(f"📋 已注册策略: {registered_strategies}")
         

@@ -14,7 +14,7 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from src.agents.emr_client import EMRHTTPClient
-from src.agents.strategic_reasoning_chain import StrategicReasoningChain, ReasoningChain
+from src.agents.simplified_reasoning_chain import SimplifiedReasoningChain, StrategicReasoningChain, ReasoningChain
 from src.agents.patient_workspace import PatientWorkspace
 from src.core.config import config
 from src.utils.helpers import *
@@ -48,8 +48,8 @@ class ClinicalAgent:
         # 初始化EMR客户端
         self.emr_client = EMRHTTPClient(base_url="http://localhost:8001")
 
-        # 初始化临床推理引擎（使用策略模式）
-        self.reasoning_engine = StrategicReasoningChain(self.emr_client)
+        # 初始化临床推理引擎（使用简化推理链）
+        self.reasoning_engine = SimplifiedReasoningChain(self.emr_client)
 
         # 会话管理
         self.sessions = {}

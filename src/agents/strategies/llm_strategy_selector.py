@@ -354,14 +354,14 @@ class LLMStrategySelector:
         except Exception as e:
             self.logger.error(f"❌ LLM策略选择失败: {e}")
             # 返回默认策略选择
-            return self._get_default_selection(query, str(e))
+            return await self._get_default_selection(query, str(e))
     
     async def _get_default_selection(self, query: str, error: str) -> StrategySelection:
         """获取默认策略选择（LLM失败时的回退方案）- 使用简化LLM分析"""
         try:
             # 即使在回退情况下，也使用简化的LLM分析
-            from ...agents.llm_instance import call_llm_with_response
-            from ...core.config import config
+            from src.agents.llm_instance import call_llm_with_response
+            from src.core.config import config
             
             fallback_prompt = f"""
 由于主LLM分析失败，请进行简化的策略选择分析。
@@ -447,7 +447,7 @@ class LLMStrategySelector:
                 intent="深度分析"
             ),
             alternatives=[]
-
+        )
 
 
 # 全局策略选择器实例

@@ -29,7 +29,7 @@ class SimpleCommandStrategy(BaseStrategy):
             "help_commands": ["帮助", "help", "?"],
             "exit_commands": ["退出", "exit", "quit"],
             "patient_operations": ["打开", "open", "查看", "view", "获取", "get", "搜索", "search"]
-
+        }
 
     def get_priority(self) -> int:
         """获取优先级，简单命令优先级最高"""
@@ -261,9 +261,7 @@ class SimpleCommandStrategy(BaseStrategy):
             if any(cmd in query_lower for cmd in ["查看患者信息", "患者信息", "info"]):
                 return "get_patient_info"
             
-
-                
-
+            return "unknown"
 
     async def _execute_command(self, command: str, original_query: str, session_id: str) -> StrategyResult:
         """
@@ -523,5 +521,5 @@ class SimpleCommandStrategy(BaseStrategy):
             success=True,
             response="👋 感谢使用医疗助手，再见！",
             session_id=session_id,
-
+            data={"action": "exit"}
         )

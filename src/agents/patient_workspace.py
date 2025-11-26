@@ -149,7 +149,8 @@ class PatientWorkspace:
             self._update_patient_field(patient_data, data_type, new_data)
             
             # 更新最后修改时间
-            patient_data.last_updated = datetime.now().isoformat()
+            from datetime import datetime
+
             
             # 如果是当前患者，也更新当前患者数据
             if self.current_patient and self.current_patient.patient_id == patient_id:

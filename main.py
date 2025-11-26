@@ -16,8 +16,8 @@ def main():
     print("=" * 50)
     print("Med-Aider2 智能体系统")
     print("=" * 50)
-    print(f"服务器地址: http://{config.HOST}:{config.PORT}")
-    print(f"API文档: http://{config.HOST}:{config.PORT}/docs")
+    print(f"服务器地址: http://{config.HOST}:8000")
+    print(f"API文档: http://{config.HOST}:8000/docs")
     print("=" * 50)
     
     # 导入并运行FastAPI应用

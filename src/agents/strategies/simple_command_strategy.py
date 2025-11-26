@@ -342,4 +342,4 @@ class SimpleCommandStrategy(BaseStrategy):
             response="👋 感谢使用医疗助手，再见！",
             session_id=session_id,
             data={"action": "exit", "session_id": session_id}
-
+        )

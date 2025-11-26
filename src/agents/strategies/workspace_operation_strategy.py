@@ -385,4 +385,5 @@ class WorkspaceOperationStrategy(BaseStrategy):
                 response="❌ 获取状态失败",
                 session_id=session_id,
                 error=f"获取状态失败: {e}"
+            )
 

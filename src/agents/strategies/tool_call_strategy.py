@@ -427,4 +427,4 @@ class ToolCallStrategy(BaseStrategy):
                 response="工具调用执行失败",
                 session_id=session_id,
                 error=f"工具调用执行失败: {e}"
-
+            )

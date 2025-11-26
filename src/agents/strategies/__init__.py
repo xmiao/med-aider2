@@ -22,4 +22,4 @@ __all__ = [
     'StandardReasoningStrategy',
     'ConsultationStrategy',
     'WorkspaceOperationStrategy'
-
+]

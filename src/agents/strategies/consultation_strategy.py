@@ -40,7 +40,7 @@ class ConsultationStrategy(BaseStrategy):
 
     async def can_handle(self, query: str) -> bool:
         """
-        使用大模型分析判断是否能处理该查询
+        使用大模型分析判断是否能处理该查询，优先支持递归分析
         
         Args:
             query: 用户查询
@@ -49,12 +49,60 @@ class ConsultationStrategy(BaseStrategy):
             是否能处理
         """
         try:
-            # 导入LLM调用函数
+            # 导入LLM调用函数和策略选择器
             from ...agents.llm_instance import call_llm_with_response
             from ...core.config import config
+            from .llm_strategy_selector import determine_execution_strategy
             
-            # 使用大模型分析查询是否与会诊申请相关
-            analysis_prompt = f"""
+            # 首先使用策略选择器分析查询
+            strategy_selection = await determine_execution_strategy(query)
+            
+            # 如果策略选择器建议使用递归策略，且与会诊相关，则优先处理
+            if strategy_selection.strategy == "recursive" and strategy_selection.confidence > 0.6:
+                # 进一步检查是否与会诊申请相关
+                consultation_analysis_prompt = f"""
+你是一个专业的医疗会诊申请分析专家。请分析以下用户查询是否与会诊申请相关。
+
+**用户查询**: {query}
+**策略选择器分析**: {strategy_selection.reasoning}
+
+**分析要求**:
+请判断该查询是否属于以下任何一种情况：
+1. 明确的会诊申请请求（如"申请会诊"、"转诊"等）
+2. 需要专科医生意见的复杂医疗情况
+3. 涉及多科室协作的医疗问题
+4. 需要专家诊疗建议的病情
+5. 任何形式的医疗咨询或第二诊疗意见
+
+**特殊考虑**:
+- 如果策略选择器建议使用递归分析，说明查询复杂度高
+- 复杂查询通常涉及多方面因素，可能需要会诊
+- 优先支持递归分析与会诊申请的结合
+
+**输出格式**:
+请直接返回 "true" 或 "false"，不要添加任何解释。
+
+请分析该查询是否与会诊申请相关：
+                """
+                
+                # 调用LLM进行会诊相关性分析
+                response = await call_llm_with_response(
+                    user_prompt=consultation_analysis_prompt,
+                    model=config.AGENT_MODEL,
+                    temperature=0.1,
+                    max_tokens=10
+                )
+                
+                result = response.choices[0].message.content.strip().lower()
+                can_handle = result == "true"
+                
+                self.logger.info(f"🤖 递归+会诊分析查询 '{query[:50]}...': {can_handle}")
+                self.logger.info(f"📊 策略选择器建议: {strategy_selection.strategy} (置信度: {strategy_selection.confidence:.2f})")
+                
+                return can_handle
+            else:
+                # 使用标准会诊分析流程
+                analysis_prompt = f"""
 你是一个专业的医疗会诊申请分析专家。请分析以下用户查询是否与会诊申请相关。
 
 **用户查询**: {query}
@@ -75,31 +123,29 @@ class ConsultationStrategy(BaseStrategy):
 请直接返回 "true" 或 "false"，不要添加任何解释。
 
 请分析该查询是否与会诊申请相关：
-            """
-            
-            # 调用LLM进行分析
-            response = await call_llm_with_response(
-                user_prompt=analysis_prompt,
-                model=config.AGENT_MODEL,
-                temperature=0.1,
-                max_tokens=10
-            )
-            
-            result = response.choices[0].message.content.strip().lower()
-            
-            # 解析LLM返回的结果
-            can_handle = result == "true"
-            
-            self.logger.info(f"🤖 大模型分析查询 '{query[:50]}...' 是否与会诊相关: {can_handle}")
-            
-            return can_handle
+                """
+                
+                # 调用LLM进行分析
+                response = await call_llm_with_response(
+                    user_prompt=analysis_prompt,
+                    model=config.AGENT_MODEL,
+                    temperature=0.1,
+                    max_tokens=10
+                )
+                
+                result = response.choices[0].message.content.strip().lower()
+                can_handle = result == "true"
+                
+                self.logger.info(f"🤖 标准会诊分析查询 '{query[:50]}...': {can_handle}")
+                
+                return can_handle
             
         except Exception as e:
             self.logger.error(f"❌ 大模型分析查询失败: {e}")
             # 如果大模型分析失败，使用简单的关键词匹配作为后备
             query_lower = query.lower().strip()
             fallback_keywords = ["会诊", "转诊", "申请", "consultation", "referral", "专家", "专科"]
-            return any(keyword in query_lower for keyword in fallback_keywords)
+
 
     async def execute(self, query: str, session_id: str, context_messages: List[Dict] = None, **kwargs) -> StrategyResult:
         """
@@ -1026,4 +1072,3 @@ class ConsultationStrategy(BaseStrategy):
                 
         except Exception as e:
             self.logger.error(f"❌ 更新工作空间失败: {e}")
-

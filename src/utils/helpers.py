@@ -3,6 +3,7 @@
 包含核心工具函数和辅助方法
 """
 
+import json
 import re
 from typing import Dict, List, Optional
 
@@ -24,17 +25,63 @@ def get_patient_id_by_name(patient_name: str, available_patients: List[str]) -> 
     return None
 
 
-def extract_symptoms_from_query(query: str) -> List[str]:
-    """从查询中提取症状"""
-    # 简单的症状提取逻辑
+async def extract_symptoms_from_query(query: str) -> List[str]:
+    """从查询中提取症状 - 使用LLM动态分析"""
+    try:
+        from src.agents.llm_instance import call_llm_with_response
+        from src.core.config import config
+        
+        # 使用LLM分析症状
+        analysis_prompt = f"""
+你是一个专业的医疗症状分析专家。请从以下患者查询中提取所有医疗症状。
+
+**患者查询**: {query}
+
+**分析要求**:
+1. 识别查询中提到的所有症状
+2. 使用标准医学术语描述症状
+3. 按照严重程度排序（从重到轻）
+4. 如果没有明确症状，返回空列表
+
+**输出格式**:
+请直接返回JSON格式的症状列表，不要添加任何解释。
+例如：["发热", "咳嗽", "胸痛"]
+
+请分析该查询并提取症状：
+        """
+        
+        response = await call_llm_with_response(
+            user_prompt=analysis_prompt,
+            model=config.AGENT_MODEL,
+            temperature=0.1,
+            max_tokens=200
+        )
+        
+        # 解析LLM返回的结果
+        try:
+            symptoms = json.loads(response.choices[0].message.content.strip())
+            if isinstance(symptoms, list) and symptoms:
+                return symptoms
+            else:
+                return []
+        except json.JSONDecodeError:
+            # 如果JSON解析失败，使用简单的关键词匹配作为后备
+            return _extract_symptoms_fallback(query)
+            
+    except Exception as e:
+        # 如果LLM调用失败，使用简单的关键词匹配作为后备
+        return _extract_symptoms_fallback(query)
+
+def _extract_symptoms_fallback(query: str) -> List[str]:
+    """症状提取的后备方案"""
     common_symptoms = ["发热", "咳嗽", "头痛", "腹痛", "腹泻", "胸闷", "气短", "心悸", "乏力", "恶心"]
     found_symptoms = []
-
+    
     for symptom in common_symptoms:
         if symptom in query:
             found_symptoms.append(symptom)
+    
 
-    return found_symptoms if found_symptoms else ["发热"]  # 默认返回发热
 
 
 def validate_patient_data(patient_data: Dict) -> Dict[str, str]:

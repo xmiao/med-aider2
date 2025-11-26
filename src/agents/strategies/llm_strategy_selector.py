@@ -7,8 +7,9 @@ import json
 import logging
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Any
-from ...agents.llm_instance import call_llm_with_response
-from ...core.config import config
+from src.agents.llm_instance import call_llm_with_response
+from src.core.config import config
+
 
 logger = logging.getLogger(__name__)
 
@@ -114,38 +115,11 @@ class LLMStrategySelector:
             }
         }
         
-        # 临床场景关键词映射
-        self.clinical_keywords = {
-            "emergency": ["紧急", "急诊", "危重", "抢救", "急救", "urgent", "emergency"],
-            "diagnosis": ["诊断", "鉴别诊断", "确诊", "分析", "判断", "diagnosis", "differential"],
-            "treatment": ["治疗", "用药", "手术", "干预", "处理", "treatment", "therapy"],
-            "examination": ["检查", "化验", "影像", "检验", "exam", "test", "imaging"],
-            "consultation": ["会诊", "转诊", "专家", "多学科", "consultation", "referral"],
-            "follow_up": ["随访", "复查", "随诊", "跟踪", "follow", "review"],
-            "prognosis": ["预后", "预测", "评估", "outcome", "prognosis"],
-            "prevention": ["预防", "筛查", "保健", "prevention", "screening"],
-            "medication": ["药物", "用药", "处方", "medication", "drug", "prescription"],
-            "surgery": ["手术", "外科", "操作", "surgery", "surgical", "operation"],
-            "laboratory": ["化验", "检验", "血液", "尿液", "laboratory", "lab", "blood"],
-            "imaging": ["影像", "X光", "CT", "MRI", "超声", "imaging", "radiology"],
-            "symptoms": ["症状", "不适", "疼痛", "发热", "symptom", "complaint", "pain"],
-            "chronic": ["慢性", "长期", "持续", "chronic", "long-term"],
-            "acute": ["急性", "突发", "突然", "acute", "sudden"]
-        }
+        # 使用LLM驱动的临床场景分析，移除硬编码关键词
+        self.clinical_keywords = {}  # 将由LLM动态分析
         
-        # 复杂度评估因子
-        self.complexity_factors = {
-            "multi_symptom": 3,      # 多症状
-            "multi_disease": 3,       # 多疾病
-            "medication_interaction": 2,  # 药物相互作用
-            "comorbidity": 2,         # 合并症
-            "emergency": 4,           # 急诊情况
-            "diagnostic_uncertainty": 3,  # 诊断不确定性
-            "treatment_complexity": 3,     # 治疗复杂性
-            "multi_department": 2,         # 多科室
-            "rare_condition": 3,          # 罕见疾病
-            "special_consideration": 2     # 特殊考虑
-        }
+        # 使用LLM驱动的复杂度评估，移除硬编码因子
+        self.complexity_factors = {}  # 将由LLM动态评估
         
         self.logger = logging.getLogger(__name__)
     
@@ -162,9 +136,9 @@ class LLMStrategySelector:
 """)
         return '\n'.join(strategies_text)
     
-    def _analyze_clinical_context(self, query: str) -> Dict[str, Any]:
+    async def _analyze_clinical_context_with_llm(self, query: str) -> Dict[str, Any]:
         """
-        分析查询的临床上下文
+        使用LLM分析查询的临床上下文
         
         Args:
             query: 用户查询
@@ -172,39 +146,85 @@ class LLMStrategySelector:
         Returns:
             临床上下文分析结果
         """
-        query_lower = query.lower()
-        clinical_context = {
+        try:
+            context_analysis_prompt = f"""
+你是一个专业的医疗临床场景分析专家。请分析以下用户查询的临床上下文。
+
+**用户查询**: {query}
+
+**分析要求**:
+请识别查询中涉及的临床场景，并评估复杂度。
+
+**临床场景类型**:
+- emergency: 紧急情况
+- diagnosis: 诊断相关
+- treatment: 治疗相关
+- examination: 检查相关
+- consultation: 会诊相关
+- follow_up: 随访相关
+- prognosis: 预后评估
+- prevention: 预防相关
+- medication: 药物相关
+- surgery: 手术相关
+- laboratory: 实验室相关
+- imaging: 影像学相关
+- symptoms: 症状相关
+- chronic: 慢性疾病
+- acute: 急性疾病
+
+**复杂度评估因子**:
+- multi_symptom: 多症状 (3分)
+- multi_disease: 多疾病 (3分)
+- medication_interaction: 药物相互作用 (2分)
+- comorbidity: 合并症 (2分)
+- emergency: 急诊情况 (4分)
+- diagnostic_uncertainty: 诊断不确定性 (3分)
+- treatment_complexity: 治疗复杂性 (3分)
+- multi_department: 多科室 (2分)
+- rare_condition: 罕见疾病 (3分)
+- special_consideration: 特殊考虑 (2分)
+
+**输出格式** (严格按照JSON格式输出):
+{{
+    "detected_scenarios": ["场景1", "场景2"],
+    "complexity_factors": ["因子1", "因子2"],
+    "base_complexity": 1-10,
+    "clinical_summary": "临床场景摘要"
+}}
+"""
+            
+            response = await call_llm_with_response(
+                user_prompt=context_analysis_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                max_tokens=500
+            )
+            
+            response_content = response.choices[0].message.content.strip()
+            
+            # 提取JSON内容
+            if '{' in response_content and '}' in response_content:
+                json_start = response_content.find('{')
+                json_end = response_content.rfind('}') + 1
+                json_content = response_content[json_start:json_end]
+                result = json.loads(json_content)
+                
+                # 确保复杂度在1-10范围内
+                result["base_complexity"] = min(10, max(1, result.get("base_complexity", 1)))
+                
+                self.logger.info(f"🤖 LLM临床上下文分析: 场景={result.get('detected_scenarios', [])}, 复杂度={result.get('base_complexity', 1)}")
+                return result
+            
+        except Exception as e:
+            self.logger.error(f"❌ LLM临床上下文分析失败: {e}")
+        
+        # 默认结果
+        return {
             "detected_scenarios": [],
             "complexity_factors": [],
-            "base_complexity": 1
+            "base_complexity": 1,
+            "clinical_summary": "分析失败"
         }
-        
-        # 检测临床场景
-        for scenario, keywords in self.clinical_keywords.items():
-            if any(keyword in query_lower for keyword in keywords):
-                clinical_context["detected_scenarios"].append(scenario)
-        
-        # 评估复杂度因子
-        if len(clinical_context["detected_scenarios"]) >= 3:
-            clinical_context["complexity_factors"].append("multi_symptom")
-            clinical_context["base_complexity"] += self.complexity_factors["multi_symptom"]
-        
-        if "emergency" in clinical_context["detected_scenarios"]:
-            clinical_context["complexity_factors"].append("emergency")
-            clinical_context["base_complexity"] += self.complexity_factors["emergency"]
-        
-        if "diagnosis" in clinical_context["detected_scenarios"] and "treatment" in clinical_context["detected_scenarios"]:
-            clinical_context["complexity_factors"].append("treatment_complexity")
-            clinical_context["base_complexity"] += self.complexity_factors["treatment_complexity"]
-        
-        if "consultation" in clinical_context["detected_scenarios"]:
-            clinical_context["complexity_factors"].append("multi_department")
-            clinical_context["base_complexity"] += self.complexity_factors["multi_department"]
-        
-        # 限制复杂度评分在1-10范围内
-        clinical_context["base_complexity"] = min(10, max(1, clinical_context["base_complexity"]))
-        
-        return clinical_context
     
     async def select_strategy(self, query: str, context: Dict = None) -> StrategySelection:
         """
@@ -220,8 +240,8 @@ class LLMStrategySelector:
         try:
             self.logger.info(f"🤖 使用LLM分析查询: {query[:50]}...")
             
-            # 分析临床上下文
-            clinical_context = self._analyze_clinical_context(query)
+            # 使用LLM分析临床上下文
+            clinical_context = await self._analyze_clinical_context_with_llm(query)
             
             strategy_prompt = f"""
 你是一个医疗AI系统的策略选择专家。请分析以下用户查询，选择最适合的处理策略。
@@ -338,43 +358,38 @@ class LLMStrategySelector:
     
     def _get_default_selection(self, query: str, error: str) -> StrategySelection:
         """获取默认策略选择（LLM失败时的回退方案）"""
-        # 分析临床上下文
-        clinical_context = self._analyze_clinical_context(query)
-        
         # 基于临床场景的关键词匹配
         query_lower = query.lower()
         
         # 优先采用递归策略的回退逻辑 - 特别针对会诊申请场景
-        if any(keyword in query_lower for keyword in ["会诊", "申请", "协作"]):
+        if any(keyword in query_lower for keyword in ["会诊", "申请", "协作", "转诊"]):
             # 会诊申请优先使用递归策略进行深度分析
             strategy = "recursive"
             reasoning = "会诊申请需要深度分析，优先选择递归策略"
-        elif clinical_context["base_complexity"] >= 5:  # 进一步降低递归阈值
-            strategy = "recursive"
-            reasoning = f"基于临床复杂度评分({clinical_context['base_complexity']})优先选择递归策略"
         elif any(keyword in query_lower for keyword in ["打开", "显示", "查看", "获取"]) and len(query.split()) <= 4:
             strategy = "simple_command"
             reasoning = "基于关键词匹配选择简单命令策略（短命令）"
         elif any(keyword in query_lower for keyword in ["检查", "化验", "影像", "CT", "MRI", "X光"]):
             strategy = "tool_call"
             reasoning = "基于关键词匹配选择工具调用策略"
-        elif len(clinical_context["detected_scenarios"]) >= 2:
+        elif any(keyword in query_lower for keyword in ["诊断", "治疗", "分析", "评估"]):
             strategy = "recursive"
-            reasoning = f"基于多临床场景({', '.join(clinical_context['detected_scenarios'])})选择递归策略"
+            reasoning = "涉及诊断治疗分析，优先选择递归策略"
         else:
             # 默认使用递归策略进行深度分析
             strategy = "recursive"
-            reasoning = "默认使用递归策略进行深度医疗分析"
+            reasoning = "默认使用递归策略进行深度分析"
+
         
         return StrategySelection(
             strategy=strategy,
             confidence=0.5,  # 低置信度，因为是回退方案
             reasoning=f"{reasoning} (LLM选择失败: {error})",
             query_analysis=QueryAnalysis(
-                complexity_score=clinical_context["base_complexity"],
+                complexity_score=5,  # 默认中等复杂度
                 requires_recursion=strategy == "recursive",
                 query_type="未知",
-                key_features=clinical_context["detected_scenarios"] or ["关键词匹配"],
+                key_features=["关键词匹配"],
                 intent="未知"
             ),
             alternatives=[]
@@ -425,3 +440,4 @@ async def get_query_complexity(query: str) -> int:
         复杂度评分 (1-10)
     """
     selection = await determine_execution_strategy(query)
+    return selection.query_analysis.complexity_score

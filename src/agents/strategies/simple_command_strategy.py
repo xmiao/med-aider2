@@ -21,26 +21,15 @@ class SimpleCommandStrategy(BaseStrategy):
         """初始化简单命令策略"""
         super().__init__(name, emr_client, patient_workspace)
         
-        # 简单指令映射
-        self.command_mappings = {
-            "清除记忆": "clear_memory",
-            "重置会话": "clear_memory", 
-            "清空记忆": "clear_memory",
-            "清理记忆": "clear_memory",
-            "reset": "clear_memory",
-            "clear": "clear_memory",
-            "查看患者信息": "get_patient_info",
-            "查看信息": "get_patient_info",
-            "患者信息": "get_patient_info",
-            "查看推理链": "get_reasoning_chain",
-            "推理链": "get_reasoning_chain",
-            "帮助": "help",
-            "help": "help",
-            "?": "help",
-            "退出": "exit",
-            "exit": "exit",
-            "quit": "exit"
-        }
+        # 移除硬编码映射，改为LLM动态分析
+        self.command_categories = {
+            "memory_management": ["清除记忆", "重置会话", "清空记忆", "清理记忆", "reset", "clear"],
+            "patient_info": ["查看患者信息", "查看信息", "患者信息", "info"],
+            "system_info": ["查看推理链", "推理链", "status", "状态"],
+            "help_commands": ["帮助", "help", "?"],
+            "exit_commands": ["退出", "exit", "quit"],
+            "patient_operations": ["打开", "open", "查看", "view", "获取", "get", "搜索", "search"]
+
 
     def get_priority(self) -> int:
         """获取优先级，简单命令优先级最高"""
@@ -52,11 +41,14 @@ class SimpleCommandStrategy(BaseStrategy):
 
     def get_supported_commands(self) -> List[str]:
         """获取支持的命令列表"""
-        return list(self.command_mappings.keys())
+        all_commands = []
+        for category_commands in self.command_categories.values():
+            all_commands.extend(category_commands)
+        return list(set(all_commands))
 
-    def can_handle(self, query: str) -> bool:
+    async def can_handle(self, query: str) -> bool:
         """
-        判断是否能处理该查询
+        使用LLM分析判断是否能处理该查询
         
         Args:
             query: 用户查询
@@ -64,24 +56,68 @@ class SimpleCommandStrategy(BaseStrategy):
         Returns:
             是否能处理
         """
-        query_lower = query.lower().strip()
-        
-        # 检查是否包含简单指令关键词
-        for cmd_key in self.command_mappings.keys():
-            if cmd_key in query_lower:
-                return True
-        
-        # 检查是否是患者操作命令
-        patient_commands = ["打开", "open", "查看", "view", "获取", "get", "搜索", "search"]
-        for cmd in patient_commands:
-            if query_lower.startswith(cmd) or f" {cmd} " in query_lower:
+        try:
+            # 导入LLM调用函数
+            from ...agents.llm_instance import call_llm_with_response
+            from ...core.config import config
+            
+            # 使用LLM分析是否为简单命令
+            analysis_prompt = f"""
+你是一个医疗AI系统的命令分析专家。请分析以下用户查询是否为简单系统命令。
+
+**用户查询**: {query}
+
+**简单命令类型**:
+1. **记忆管理**: 清除记忆、重置会话、清空记忆等
+2. **患者信息**: 查看患者信息、患者信息、info等
+3. **系统信息**: 查看推理链、状态、status等
+4. **帮助命令**: 帮助、help、?等
+5. **退出命令**: 退出、exit、quit等
+6. **患者操作**: 打开患者、查看数据、搜索信息等
+
+**判断标准**:
+- 简单命令通常是短小、明确的指令
+- 不涉及复杂的医疗推理或诊断
+- 主要是系统操作或信息获取
+- 长度一般较短（通常不超过20个字符）
+
+**输出格式**:
+请直接返回 "true" 或 "false"，不要添加任何解释。
+
+请分析该查询是否为简单命令：
+            """
+            
+            # 调用LLM进行分析
+            response = await call_llm_with_response(
+                user_prompt=analysis_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                max_tokens=10
+            )
+            
+            result = response.choices[0].message.content.strip().lower()
+            can_handle = result == "true"
+            
+            self.logger.info(f"🤖 LLM分析简单命令 '{query[:30]}...': {can_handle}")
+            
+            return can_handle
+            
+        except Exception as e:
+            self.logger.error(f"❌ LLM分析简单命令失败: {e}")
+            # 如果LLM分析失败，使用简单的关键词匹配作为后备
+            query_lower = query.lower().strip()
+            
+            # 检查是否包含简单指令关键词
+            for category_commands in self.command_categories.values():
+                for cmd in category_commands:
+                    if cmd in query_lower:
+                        return True
+            
+            # 检查是否是极短的命令（可能是缩写）
+            if len(query.strip()) <= 3:
                 return True
                 
-        # 检查是否是极短的命令（可能是缩写）
-        if len(query.strip()) <= 3:
-            return True
-            
-        return False
+            return False
 
     async def execute(self, query: str, session_id: str, context_messages: List[Dict] = None, **kwargs) -> StrategyResult:
         """
@@ -102,7 +138,7 @@ class SimpleCommandStrategy(BaseStrategy):
             self.logger.info(f"🎯 执行简单命令: {query}")
             
             # 解析命令
-            command = self._parse_command(query)
+            command = await self._parse_command(query)
             
             if not command:
                 return self._create_result(
@@ -129,9 +165,9 @@ class SimpleCommandStrategy(BaseStrategy):
                 error=f"执行失败: {e}"
             )
 
-    def _parse_command(self, query: str) -> str:
+    async def _parse_command(self, query: str) -> str:
         """
-        解析命令
+        使用LLM解析命令
         
         Args:
             query: 用户查询
@@ -139,22 +175,93 @@ class SimpleCommandStrategy(BaseStrategy):
         Returns:
             解析后的命令
         """
-        query_lower = query.lower().strip()
-        
-        # 精确匹配
-        if query_lower in self.command_mappings:
-            return self.command_mappings[query_lower]
-        
-        # 模糊匹配
-        for cmd_key, cmd_action in self.command_mappings.items():
-            if cmd_key in query_lower:
-                return cmd_action
-        
-        # 检查患者操作命令
-        if query_lower.startswith("打开") or query_lower.startswith("open"):
-            return "patient_open"
-        elif query_lower.startswith("查看") or query_lower.startswith("获取") or query_lower.startswith("搜索"):
-            return "patient_info"
+        try:
+            # 导入LLM调用函数
+            from ...agents.llm_instance import call_llm_with_response
+            from ...core.config import config
+            
+            # 使用LLM解析命令
+            parse_prompt = f"""
+你是一个医疗AI系统的命令解析专家。请分析以下用户查询，将其归类到合适的命令类型。
+
+**用户查询**: {query}
+
+**命令类型**:
+1. **clear_memory**: 清除记忆、重置会话、清空记忆等
+2. **get_patient_info**: 查看患者信息、患者信息、info等
+3. **get_reasoning_chain**: 查看推理链、状态、status等
+4. **help**: 帮助、help、?等
+5. **exit**: 退出、exit、quit等
+6. **patient_open**: 打开患者、open患者等
+7. **patient_info**: 查看数据、搜索信息、获取信息等
+8. **unknown**: 无法识别的命令
+
+**解析规则**:
+- 优先匹配明确的命令类型
+- 如果是患者操作，区分是打开患者还是查看信息
+- 如果无法归类，返回unknown
+
+**输出格式**:
+请直接返回命令类型（如：clear_memory、get_patient_info等），不要添加任何解释。
+
+请解析该查询的命令类型：
+            """
+            
+            # 调用LLM进行解析
+            response = await call_llm_with_response(
+                user_prompt=parse_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                max_tokens=50
+            )
+            
+            command = response.choices[0].message.content.strip().lower()
+            
+            # 验证返回的命令是否有效
+            valid_commands = [
+                "clear_memory", "get_patient_info", "get_reasoning_chain", 
+                "help", "exit", "patient_open", "patient_info", "unknown"
+            ]
+            
+            if command not in valid_commands:
+                command = "unknown"
+            
+            self.logger.info(f"🤖 LLM解析命令 '{query[:30]}...' -> {command}")
+            
+            return command
+            
+        except Exception as e:
+            self.logger.error(f"❌ LLM解析命令失败: {e}")
+            # 如果LLM解析失败，使用简单的规则作为后备
+            query_lower = query.lower().strip()
+            
+            # 检查记忆管理命令
+            if any(cmd in query_lower for cmd in ["清除记忆", "重置会话", "清空记忆", "reset", "clear"]):
+                return "clear_memory"
+            
+            # 检查帮助命令
+            if any(cmd in query_lower for cmd in ["帮助", "help", "?"]):
+                return "help"
+            
+            # 检查退出命令
+            if any(cmd in query_lower for cmd in ["退出", "exit", "quit"]):
+                return "exit"
+            
+            # 检查患者操作命令
+            if query_lower.startswith("打开") or query_lower.startswith("open"):
+                return "patient_open"
+            elif query_lower.startswith("查看") or query_lower.startswith("获取") or query_lower.startswith("搜索"):
+                return "patient_info"
+            
+            # 检查系统信息命令
+            if any(cmd in query_lower for cmd in ["查看推理链", "推理链", "status", "状态"]):
+                return "get_reasoning_chain"
+            
+            # 检查患者信息命令
+            if any(cmd in query_lower for cmd in ["查看患者信息", "患者信息", "info"]):
+                return "get_patient_info"
+            
+
                 
 
 

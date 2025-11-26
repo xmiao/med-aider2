@@ -22,18 +22,13 @@ class ToolCallStrategy(BaseStrategy):
         """初始化工具调用策略"""
         super().__init__(name, emr_client, patient_workspace)
         
-        # 工具调用关键词
-        self.tool_keywords = [
-            "打开", "查看", "搜索", "获取", "调用", "工具", 
-            "患者", "病历", "记录", "检查", "报告", "数据"
-        ]
-        
-        # 患者ID模式
-        self.patient_id_patterns = [
-            r"^[Pp]\d{3,4}$",  # P001, P1234
-            r"患者\s*[Pp]\d{3,4}",  # 患者P001
-            r"病人\s*[Pp]\d{3,4}",  # 病人P001
-        ]
+        # 移除硬编码关键词，改为LLM动态分析
+        self.tool_categories = {
+            "patient_operations": ["打开患者", "查看患者", "获取患者信息"],
+            "data_retrieval": ["查看记录", "获取数据", "搜索信息"],
+            "medical_records": ["病历", "检查报告", "检验结果"],
+            "system_tools": ["工具调用", "API调用", "系统操作"]
+        }
 
     def get_priority(self) -> int:
         """获取优先级，工具调用优先级较高"""
@@ -50,9 +45,9 @@ class ToolCallStrategy(BaseStrategy):
             "患者", "病历", "记录", "检查", "报告", "数据"
         ]
 
-    def can_handle(self, query: str) -> bool:
+    async def can_handle(self, query: str) -> bool:
         """
-        判断是否能处理该查询
+        使用LLM分析判断是否能处理该查询
         
         Args:
             query: 用户查询
@@ -60,28 +55,74 @@ class ToolCallStrategy(BaseStrategy):
         Returns:
             是否能处理
         """
-        query_lower = query.lower().strip()
-        
-        # 检查是否包含工具调用关键词
-        has_tool_keyword = any(keyword in query_lower for keyword in self.tool_keywords)
-        
-        # 检查是否是患者ID
-        is_patient_id = self._is_patient_id(query)
-        
-        # 检查是否是短查询且包含患者相关词汇
-        is_short_patient_query = (
-            len(query.strip()) <= 10 and 
-            any(char in query for char in ['P', 'p']) and 
-            any(char.isdigit() for char in query)
-        )
-        
-        # 检查是否是不需要复杂推理的医疗查询
-        is_simple_medical_query = (
-            len(query.strip()) <= 20 and
-            not any(keyword in query_lower for keyword in ['症状', '诊断', '治疗', '原因', '可能'])
-        )
-        
-        return has_tool_keyword or is_patient_id or is_short_patient_query or is_simple_medical_query
+        try:
+            # 导入LLM调用函数
+            from ...agents.llm_instance import call_llm_with_response
+            from ...core.config import config
+            
+            # 使用LLM分析是否为工具调用查询
+            analysis_prompt = f"""
+你是一个医疗AI系统的工具调用分析专家。请分析以下用户查询是否需要调用EMR工具。
+
+**用户查询**: {query}
+
+**工具调用类型**:
+1. **患者操作**: 打开患者、查看患者信息、获取患者数据等
+2. **数据检索**: 查看记录、获取数据、搜索信息等
+3. **医疗记录**: 病历、检查报告、检验结果等
+4. **系统工具**: 工具调用、API调用、系统操作等
+
+**判断标准**:
+- 需要获取或操作患者数据
+- 需要查看医疗记录或报告
+- 需要调用EMR系统功能
+- 包含明确的患者ID或医疗数据请求
+- 不涉及复杂的医疗诊断或推理
+
+**输出格式**:
+请直接返回 "true" 或 "false"，不要添加任何解释。
+
+请分析该查询是否需要工具调用：
+            """
+            
+            # 调用LLM进行分析
+            response = await call_llm_with_response(
+                user_prompt=analysis_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                max_tokens=10
+            )
+            
+            result = response.choices[0].message.content.strip().lower()
+            can_handle = result == "true"
+            
+            self.logger.info(f"🤖 LLM分析工具调用 '{query[:30]}...': {can_handle}")
+            
+            return can_handle
+            
+        except Exception as e:
+            self.logger.error(f"❌ LLM分析工具调用失败: {e}")
+            # 如果LLM分析失败，使用简单的关键词匹配作为后备
+            query_lower = query.lower().strip()
+            
+            # 检查是否包含工具调用相关词汇
+            tool_keywords = ["打开", "查看", "搜索", "获取", "调用", "工具", "患者", "病历", "记录", "检查", "报告", "数据"]
+            has_tool_keyword = any(keyword in query_lower for keyword in tool_keywords)
+            
+            # 检查是否是患者ID
+            is_patient_id = (
+                len(query.strip()) <= 10 and 
+                any(char in query for char in ['P', 'p']) and 
+                any(char.isdigit() for char in query)
+            )
+            
+            # 检查是否是不需要复杂推理的医疗查询
+            is_simple_medical_query = (
+                len(query.strip()) <= 20 and
+                not any(keyword in query_lower for keyword in ['症状', '诊断', '治疗', '原因', '可能'])
+            )
+            
+            return has_tool_keyword or is_patient_id or is_simple_medical_query
 
     async def execute(self, query: str, session_id: str, context_messages: List[Dict] = None, **kwargs) -> StrategyResult:
         """
@@ -133,11 +174,6 @@ class ToolCallStrategy(BaseStrategy):
         
         query_stripped = query.strip()
         
-        # 检查各种患者ID模式
-        for pattern in self.patient_id_patterns:
-            if re.match(pattern, query_stripped):
-                return True
-                
         # 检查是否是纯患者ID（如 P001）
         if re.match(r"^[Pp]\d+$", query_stripped):
             return True
@@ -469,4 +505,3 @@ class ToolCallStrategy(BaseStrategy):
                 session_id=session_id,
                 error=f"工具调用执行失败: {e}"
             )
-

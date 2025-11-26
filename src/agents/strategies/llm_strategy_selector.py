@@ -356,44 +356,98 @@ class LLMStrategySelector:
             # 返回默认策略选择
             return self._get_default_selection(query, str(e))
     
-    def _get_default_selection(self, query: str, error: str) -> StrategySelection:
-        """获取默认策略选择（LLM失败时的回退方案）"""
-        # 基于临床场景的关键词匹配
-        query_lower = query.lower()
-        
-        # 优先采用递归策略的回退逻辑 - 特别针对会诊申请场景
-        if any(keyword in query_lower for keyword in ["会诊", "申请", "协作", "转诊"]):
-            # 会诊申请优先使用递归策略进行深度分析
-            strategy = "recursive"
-            reasoning = "会诊申请需要深度分析，优先选择递归策略"
-        elif any(keyword in query_lower for keyword in ["打开", "显示", "查看", "获取"]) and len(query.split()) <= 4:
-            strategy = "simple_command"
-            reasoning = "基于关键词匹配选择简单命令策略（短命令）"
-        elif any(keyword in query_lower for keyword in ["检查", "化验", "影像", "CT", "MRI", "X光"]):
-            strategy = "tool_call"
-            reasoning = "基于关键词匹配选择工具调用策略"
-        elif any(keyword in query_lower for keyword in ["诊断", "治疗", "分析", "评估"]):
-            strategy = "recursive"
-            reasoning = "涉及诊断治疗分析，优先选择递归策略"
-        else:
-            # 默认使用递归策略进行深度分析
-            strategy = "recursive"
-            reasoning = "默认使用递归策略进行深度分析"
+    async def _get_default_selection(self, query: str, error: str) -> StrategySelection:
+        """获取默认策略选择（LLM失败时的回退方案）- 使用简化LLM分析"""
+        try:
+            # 即使在回退情况下，也使用简化的LLM分析
+            from ...agents.llm_instance import call_llm_with_response
+            from ...core.config import config
+            
+            fallback_prompt = f"""
+由于主LLM分析失败，请进行简化的策略选择分析。
 
+**用户查询**: {query}
+**错误信息**: {error}
+
+**可用策略**:
+- recursive: 递归分析策略（复杂医疗推理）
+- simple_command: 简单命令策略（基础操作）
+- tool_call: 工具调用策略（系统交互）
+- consultation: 会诊策略（会诊申请）
+- standard: 标准推理策略（一般咨询）
+- workspace_operation: 工作空间操作策略（数据管理）
+
+**简化分析要求**:
+1. 快速判断查询的主要意图
+2. 选择最合适的策略
+3. 给出基本理由
+
+**输出格式** (严格按照JSON格式输出):
+{{
+    "strategy": "策略名称",
+    "reasoning": "选择理由",
+    "complexity": 1-10,
+    "query_type": "查询类型"
+}}
+
+请进行简化分析：
+            """
+            
+            response = await call_llm_with_response(
+                user_prompt=fallback_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                max_tokens=300
+            )
+            
+            response_content = response.choices[0].message.content.strip()
+            
+            # 提取JSON内容
+            if '{' in response_content and '}' in response_content:
+                json_start = response_content.find('{')
+                json_end = response_content.rfind('}') + 1
+                json_content = response_content[json_start:json_end]
+                result = json.loads(json_content)
+                
+                strategy = result.get('strategy', 'recursive')
+                reasoning = result.get('reasoning', '简化LLM分析')
+                complexity = int(result.get('complexity', 5))
+                query_type = result.get('query_type', '简化分析')
+                
+                self.logger.info(f"🔄 使用简化LLM回退分析: {strategy} (复杂度: {complexity})")
+                
+                return StrategySelection(
+                    strategy=strategy,
+                    confidence=0.4,  # 更低置信度，因为是回退方案
+                    reasoning=f"{reasoning} (主LLM失败: {error})",
+                    query_analysis=QueryAnalysis(
+                        complexity_score=complexity,
+                        requires_recursion=strategy == "recursive",
+                        query_type=query_type,
+                        key_features=["简化LLM分析"],
+                        intent="简化分析"
+                    ),
+                    alternatives=[]
+                )
         
+        except Exception as fallback_error:
+            self.logger.error(f"❌ 简化LLM回退分析也失败: {fallback_error}")
+        
+        # 最终回退：默认使用递归策略
+        self.logger.warning("⚠️ 使用最终回退方案：递归策略")
         return StrategySelection(
-            strategy=strategy,
-            confidence=0.5,  # 低置信度，因为是回退方案
-            reasoning=f"{reasoning} (LLM选择失败: {error})",
+            strategy="recursive",
+            confidence=0.3,  # 最低置信度
+            reasoning=f"最终回退方案：默认使用递归策略进行深度分析 (主LLM失败: {error})",
             query_analysis=QueryAnalysis(
-                complexity_score=5,  # 默认中等复杂度
-                requires_recursion=strategy == "recursive",
-                query_type="未知",
-                key_features=["关键词匹配"],
-                intent="未知"
+                complexity_score=6,  # 默认中高复杂度
+                requires_recursion=True,
+                query_type="回退分析",
+                key_features=["最终回退"],
+                intent="深度分析"
             ),
             alternatives=[]
-        )
+
 
 
 # 全局策略选择器实例

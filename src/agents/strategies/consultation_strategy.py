@@ -675,22 +675,10 @@ class ConsultationStrategy(BaseStrategy):
                 elif consultation_type == "remote":
                     filled_template = filled_template.replace("[需要远程会诊]", "✓")
             
-            # 基于查询信息补充
-            if "冠心病" in query:
-                filled_template = filled_template.replace("[申请科室]", "心内科")
-            elif "肿瘤" in query or "癌症" in query:
-                filled_template = filled_template.replace("[申请科室]", "肿瘤科")
-            elif "神经" in query:
-                filled_template = filled_template.replace("[申请科室]", "神经内科")
-            else:
-                filled_template = filled_template.replace("[申请科室]", "内科")
+            # 使用LLM智能推断申请科室和其他信息
+            enhanced_template = await self._llm_enhance_template_info(filled_template, query, patient_context, consultation_info)
             
-            # 申请医生（使用默认值）
-            filled_template = filled_template.replace("[申请医生]", "主治医师")
-            filled_template = filled_template.replace("[申请医生电话]", "待确认")
-            filled_template = filled_template.replace("[科室电话]", "待确认")
-            
-            return filled_template
+            return enhanced_template
             
         except Exception as e:
             self.logger.error(f"❌ 智能填写模版失败: {e}")
@@ -1072,3 +1060,86 @@ class ConsultationStrategy(BaseStrategy):
                 
         except Exception as e:
             self.logger.error(f"❌ 更新工作空间失败: {e}")
+
+    async def _llm_enhance_template_info(self, template: str, query: str,
+                                       patient_context: Dict[str, Any],
+                                       consultation_info: Dict[str, Any]) -> str:
+        """
+        使用LLM智能推断申请科室和其他信息
+        
+        Args:
+            template: 当前模版
+            query: 用户查询
+            patient_context: 患者上下文
+            consultation_info: 会诊信息
+            
+        Returns:
+            LLM增强后的模版
+        """
+        try:
+            # 导入LLM调用函数
+            from ...agents.llm_instance import call_llm_with_response
+            from ...core.config import config
+            
+            enhancement_prompt = f"""
+你是一个专业的医疗会诊申请专家。请基于以下信息，智能完善会诊申请单模版中的缺失信息。
+
+**用户查询**: {query}
+
+**当前模版**:
+{template}
+
+**患者上下文**: 
+{json.dumps(patient_context, ensure_ascii=False, indent=2) if patient_context.get("success") else "无患者上下文"}
+
+**会诊信息**: 
+{json.dumps(consultation_info, ensure_ascii=False, indent=2)}
+
+**智能完善要求**:
+1. **申请科室推断**: 基于查询内容和患者诊断，智能推断最合适的申请科室
+2. **申请医生信息**: 填写合理的申请医生信息（如"主治医师"）
+3. **联系方式**: 填写合理的联系方式格式
+4. **会诊目的细化**: 基于患者病情，细化会诊目的
+5. **特殊要求**: 如果需要，添加合理的特殊要求
+
+**科室推断规则**:
+- 心脏相关疾病 → 心内科
+- 神经系统疾病 → 神经内科  
+- 呼吸系统疾病 → 呼吸科
+- 消化系统疾病 → 消化科
+- 肿瘤相关 → 肿瘤科
+- 骨科疾病 → 骨科
+- 儿童疾病 → 儿科
+- 妇科疾病 → 妇产科
+- 眼部疾病 → 眼科
+- 耳鼻喉疾病 → 耳鼻喉科
+- 皮肤疾病 → 皮肤科
+- 精神心理疾病 → 精神科
+- 中医相关 → 中医科
+- 不明确或复杂疾病 → 内科
+
+**输出要求**:
+- 直接返回完善后的完整模版
+- 保持原有的Markdown格式
+- 确保医疗术语的准确性
+- 不要添加额外的解释或说明
+
+请开始智能完善会诊申请单模版：
+            """
+            
+            # 调用LLM进行智能完善
+            response = await call_llm_with_response(
+                user_prompt=enhancement_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                max_tokens=2000
+            )
+            
+            enhanced_template = response.choices[0].message.content.strip()
+            
+            self.logger.info("✅ LLM智能完善模版信息完成")
+            return enhanced_template
+            
+        except Exception as e:
+            self.logger.error(f"❌ LLM智能完善模版信息失败: {e}")
+            return template  # 返回原始模版

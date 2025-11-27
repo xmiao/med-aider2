@@ -65,7 +65,7 @@ class ClinicalAgent:
             raise
 
     @time_operation("clinical_chat")
-    async def chat(self, message: str) -> Dict[str, Any]:
+    async def chat(self, message: str, session_id: str = "default") -> Dict[str, Any]:
         """
         与增强版临床智能体进行对话
         
@@ -75,7 +75,7 @@ class ClinicalAgent:
         Returns:
             包含临床推理过程和结果的响应
         """
-        logger.info(f"💬 处理临床对话: {message[:50]}...")
+        logger.info(f"💬 处理临床对话")
 
         try:
             # 使用增强版临床推理引擎处理对话，传递上下文

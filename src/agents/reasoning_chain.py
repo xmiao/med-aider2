@@ -98,7 +98,7 @@ class ReasoningChain:
                 "confidence": 0.8
             }]
 
-    async def _execute_step(self, step: ReasoningStep, session_id: str) -> Any:
+    async def _execute_step(self, step: ReasoningStep) -> Any:
         """执行单个推理步骤"""
         logger.info(f"🔄 执行步骤 {step.step_id}: {step.step_name}")
         step.status = "running"
@@ -135,7 +135,7 @@ class ReasoningChain:
             elif step.strategy == "recursive":
                 # 递归步骤 - 创建新的推理链
                 sub_chain = ReasoningChain(self.deepseek_client, self.emr_client)
-                sub_result = await sub_chain.execute_user_query(step.description, session_id)
+                sub_result = await sub_chain.execute_user_query(step.description)
                 step.result = sub_result
 
             elif step.strategy == "synthesize":
@@ -187,7 +187,7 @@ class ReasoningChain:
             logger.error(f"❌ 步骤 {step.step_id} 执行失败: {e}")
             return step.result
 
-    async def _execute_steps_recursively(self, steps: List[ReasoningStep], session_id: str) -> List[Any]:
+    async def _execute_steps_recursively(self, steps: List[ReasoningStep]) -> List[Any]:
         """递归执行所有步骤"""
         results = []
 
@@ -198,7 +198,7 @@ class ReasoningChain:
                 pass
 
             # 执行当前步骤
-            result = await self._execute_step(step, session_id)
+            result = await self._execute_step(step)
             results.append({
                 "step_id": step.step_id,
                 "step_name": step.step_name,
@@ -215,7 +215,7 @@ class ReasoningChain:
 
         return results
 
-    async def execute_user_query(self, message: str, session_id: str) -> Dict[str, Any]:
+    async def execute_user_query(self, message: str) -> Dict[str, Any]:
         """使用LLM智能分析用户查询，决定处理策略"""
         logger.info(f"🧠 开始处理用户查询: {message[:50]}...")
 
@@ -230,7 +230,7 @@ class ReasoningChain:
             root_steps = [step for step in self.steps if step.parent_id is None]
 
             # 4. 递归执行所有步骤
-            execution_results = await self._execute_steps_recursively(root_steps, session_id)
+            execution_results = await self._execute_steps_recursively(root_steps)
 
             # 5. 生成最终响应
             final_response = await self._generate_final_response(execution_results, message)

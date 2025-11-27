@@ -61,7 +61,6 @@ class PatientWorkspace:
         
         Args:
             patient_id: 患者ID
-            session_id: 会话ID
             
         Returns:
             包含患者数据和操作结果的字典
@@ -74,8 +73,7 @@ class PatientWorkspace:
             if not patient_record:
                 return {
                     "success": False,
-                    "error": f"无法获取患者 {patient_id} 的记录",
-                    "session_id": session_id
+                    "error": f"无法获取患者 {patient_id} 的记录"
                 }
 
             # 2. 构建患者数据结构
@@ -86,7 +84,7 @@ class PatientWorkspace:
             self.patient_cache[patient_id] = patient_data
 
             # 4. 初始化会话上下文
-            self._initialize_session_context(session_id, patient_data)
+            self._initialize_session_context(sesspatient_data)
 
             # 5. 记录数据源
             data_sources = self._extract_data_sources(patient_data)
@@ -99,7 +97,6 @@ class PatientWorkspace:
                 "patient_name": patient_data.name,
                 "data_sources": data_sources,
                 "last_updated": patient_data.last_updated,
-                "session_id": session_id,
                 "message": f"已成功打开患者 {patient_data.name} 的数据空间"
             }
 
@@ -107,8 +104,7 @@ class PatientWorkspace:
             logger.error(f"❌ 打开患者 {patient_id} 失败: {e}")
             return {
                 "success": False,
-                "error": f"打开患者失败: {e}",
-                "session_id": session_id
+                "error": f"打开患者失败: {e}"
             }
 
     async def update_patient_data(self, patient_id: str, data_type: str,
@@ -120,7 +116,6 @@ class PatientWorkspace:
             patient_id: 患者ID
             data_type: 数据类型 (basic_info, medical_history, current_status, etc.)
             new_data: 新数据
-            session_id: 会话ID
             
         Returns:
             更新结果
@@ -132,8 +127,7 @@ class PatientWorkspace:
             if patient_id not in self.patient_cache:
                 return {
                     "success": False,
-                    "error": f"患者 {patient_id} 未打开，请先打开患者",
-                    "session_id": session_id
+                    "error": f"患者 {patient_id} 未打开，请先打开患者"
                 }
 
             # 获取当前患者数据

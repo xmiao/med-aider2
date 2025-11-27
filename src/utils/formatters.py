@@ -21,10 +21,6 @@ def format_clinical_response(response_data: Dict[str, Any]) -> str:
     # 否则进行基本格式化
     formatted_parts = []
 
-    # 添加会话信息
-    if response_data.get("session_id"):
-        formatted_parts.append(f"**会话ID**: {response_data['session_id']}")
-
     if response_data.get("timestamp"):
         formatted_parts.append(f"**时间**: {format_timestamp(response_data['timestamp'])}")
 

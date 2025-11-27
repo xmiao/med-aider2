@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from src.agents.emr_client import EMRHTTPClient
 from src.agents.reasoning_chain import ReasoningChain
+from src.agents.patient_workspace import PatientWorkspace
 from src.core.config import config
 from src.utils.helpers import *
 from src.utils.optimizations import time_operation
@@ -47,6 +48,9 @@ class ClinicalAgent:
         # 初始化EMR客户端
         self.emr_client = EMRHTTPClient(base_url="http://localhost:8001")
 
+        # 初始化患者工作空间
+        self.patient_workspace = PatientWorkspace(self.emr_client)
+
         # 初始化临床推理引擎
         self.reasoning_engine = ReasoningChain(self.deepseek_client, self.emr_client)
 
@@ -64,6 +68,10 @@ class ClinicalAgent:
             logger.error(f"❌ 初始化 DeepSeek 客户端失败: {e}")
             raise
 
+    def _update_patient_context(self) -> str:
+        """获取当前患者的上下文信息用于LLM"""
+        //todo: 利用 llm，更新患者工作区
+
     @time_operation("clinical_chat")
     async def chat(self, message: str) -> Dict[str, Any]:
         """
@@ -75,12 +83,31 @@ class ClinicalAgent:
         Returns:
             包含临床推理过程和结果的响应
         """
-        logger.info(f"💬 处理临床对话")
+        logger.info(f"💬 处理临床对话: {message}")
 
         try:
+            # 检查是否需要打开患者
+            patient_id = self._extract_patient_id_from_message(message)
+            if patient_id:
+                logger.info(f"🔄 检测到患者ID: {patient_id}，尝试打开患者...")
+                open_result = await self.patient_workspace.open_patient(patient_id)
+                if open_result["success"]:
+                    logger.info(f"✅ 成功打开患者: {open_result['patient_name']}")
+                else:
+                    logger.warning(f"⚠️ 打开患者失败: {open_result.get('error', '未知错误')}")
+
+            # 获取患者上下文信息
+            patient_context = self._get_patient_context_for_llm()
+            
+            # 构建包含患者上下文的增强消息
+            enhanced_message = message
+            if patient_context and "当前没有打开的患者" not in patient_context:
+                enhanced_message = f"{message}\n\n当前患者上下文:\n{patient_context}"
+                logger.info(f"📋 包含患者上下文，消息长度: {len(enhanced_message)}")
+
             # 使用增强版临床推理引擎处理对话，传递上下文
             result = await self.reasoning_engine.execute_user_query(
-                message
+                enhanced_message
             )
 
             # 确保结果是字典格式
@@ -89,6 +116,15 @@ class ClinicalAgent:
                     "success": True,
                     "response": str(result) if result else "处理完成",
                     "mode": "standard_reasoning"
+                }
+
+            # 添加患者工作空间信息到结果
+            current_patient = self.patient_workspace.get_current_patient()
+            if current_patient:
+                result["current_patient"] = {
+                    "patient_id": current_patient.patient_id,
+                    "name": current_patient.name,
+                    "data_sources": current_patient.data_sources
                 }
 
             # 确保包含必需的字段

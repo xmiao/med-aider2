@@ -55,6 +55,10 @@ class PatientWorkspace:
             "emr_context": ["emr_context"]
         }
 
+
+    def _build_patient_data(self, patient_record: Dict[str, Any]) -> PatientData:
+        """构建患者数据结构"""
+
     async def open_patient(self, patient_id: str) -> Dict[str, Any]:
         """
         打开患者，完整更新患者的数据空间
@@ -84,7 +88,7 @@ class PatientWorkspace:
             self.patient_cache[patient_id] = patient_data
 
             # 4. 初始化会话上下文
-            self._initialize_session_context(sesspatient_data)
+            self._initialize_session_context(patient_data)
 
             # 5. 记录数据源
             data_sources = self._extract_data_sources(patient_data)
@@ -159,6 +163,8 @@ class PatientWorkspace:
                 "success": False,
                 "error": f"更新患者数据失败: {e}"
             }
+
+    def _update_patient_field(self, patient_data: PatientData, data_type: str, new_data: Dict[str, Any]):
 
 
 # 全局患者工作空间实例

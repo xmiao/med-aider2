@@ -41,6 +41,14 @@ class ChatResponse(BaseModel):
     error: Optional[str] = None
     timestamp: str
 
+
+class HealthResponse(BaseModel):
+    """健康检查响应模型"""
+    status: str
+    version: str
+    model: str
+
+
 # ==================== FastAPI应用配置 ====================
 
 app = FastAPI(

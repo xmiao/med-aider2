@@ -105,6 +105,7 @@ class ReasoningChain:
             )
 
             strategy_data = json.loads(response.choices[0].message.content)
+            print(json.dumps(strategy_data, ensure_ascii=False, indent=2))
             return strategy_data
         except Exception as e:
             logger.error(f"LLM策略分析失败: {e}")

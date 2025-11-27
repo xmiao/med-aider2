@@ -32,7 +32,6 @@ enhanced_agent_instance = ClinicalAgent()
 class ChatRequest(BaseModel):
     """聊天请求模型"""
     message: str
-    session_id: Optional[str] = "default"
 
 
 class ChatResponse(BaseModel):
@@ -40,36 +39,7 @@ class ChatResponse(BaseModel):
     success: bool
     response: Optional[str] = None
     error: Optional[str] = None
-    session_id: str
     timestamp: str
-
-
-class ClearMemoryRequest(BaseModel):
-    """清除记忆请求模型"""
-    session_id: Optional[str] = "default"
-
-
-class ClearMemoryResponse(BaseModel):
-    """清除记忆响应模型"""
-    success: bool
-    message: str
-    session_id: str
-
-
-class MemoryInfoResponse(BaseModel):
-    """记忆信息响应模型"""
-    session_id: str
-    memory_length: int
-    has_memory: bool
-    total_messages: int
-
-
-class HealthResponse(BaseModel):
-    """健康检查响应模型"""
-    status: str
-    version: str
-    model: str
-
 
 # ==================== FastAPI应用配置 ====================
 
@@ -128,21 +98,19 @@ async def chat_with_agent(request: ChatRequest):
     Returns:
         智能体的临床分析响应
     """
-    logger.info(f"处理聊天请求 - 会话: {request.session_id}")
+    logger.info(f"处理聊天请求")
 
     try:
         # 直接使用全局智能体实例进行异步对话
         result = await enhanced_agent_instance.chat(
-            message=request.message,
-            session_id=request.session_id
+            message=request.message
         )
 
         if result["success"]:
-            logger.info(f"聊天请求处理成功 - 会话: {request.session_id}")
+            logger.info(f"聊天请求处理成功")
             return ChatResponse(
                 success=True,
                 response=result["response"],
-                session_id=result["session_id"],
                 timestamp=result.get("timestamp", "未知")
             )
         else:
@@ -173,21 +141,19 @@ async def async_chat_with_agent(request: ChatRequest):
     Returns:
         智能体的临床分析响应
     """
-    logger.info(f"处理异步聊天请求 - 会话: {request.session_id}")
+    logger.info(f"处理异步聊天请求")
 
     try:
         # 使用异步聊天方法
         result = await enhanced_agent_instance.chat(
-            message=request.message,
-            session_id=request.session_id
+            message=request.message
         )
 
         if result["success"]:
-            logger.info(f"异步聊天请求处理成功 - 会话: {request.session_id}")
+            logger.info(f"异步聊天请求处理成功")
             return ChatResponse(
                 success=True,
                 response=result["response"],
-                session_id=result["session_id"],
                 timestamp=result.get("timestamp", "未知")
             )
         else:
@@ -218,18 +184,17 @@ async def stream_chat_with_agent(request: ChatRequest):
     Returns:
         流式响应，实时输出智能体的思考过程
     """
-    logger.info(f"处理流式聊天请求 - 会话: {request.session_id}")
+    logger.info(f"处理流式聊天请求")
 
     async def generate_stream():
         """生成流式响应"""
         try:
             # 发送开始事件
-            yield f"data: {json.dumps({'type': 'start', 'session_id': request.session_id})}\n\n"
+            yield f"data: {json.dumps({'type': 'start'})}\n\n"
 
             # 使用智能体进行对话
             result = await enhanced_agent_instance.chat(
-                message=request.message,
-                session_id=request.session_id
+                message=request.message
             )
 
             if result["success"]:
@@ -306,81 +271,6 @@ async def stream_chat_with_agent(request: ChatRequest):
             "Access-Control-Allow-Headers": "Cache-Control"
         }
     )
-
-
-@app.post("/memory/clear", response_model=ClearMemoryResponse)
-async def clear_memory(request: ClearMemoryRequest):
-    """
-    清除指定会话的对话记忆
-    
-    用于重置对话状态，开始新的临床咨询。
-    
-    Args:
-        request: 包含会话ID的请求
-        
-    Returns:
-        清除操作的结果
-    """
-    logger.info(f"清除记忆请求 - 会话: {request.session_id}")
-
-    try:
-        # 使用全局智能体实例清除会话
-        from src.agents.clinical_agent import enhanced_agent_instance
-        success = enhanced_agent_instance.clear_session(request.session_id)
-
-        if success:
-            logger.info(f"记忆清除成功 - 会话: {request.session_id}")
-            return ClearMemoryResponse(
-                success=True,
-                message=f"会话 {request.session_id} 的记忆已清除",
-                session_id=request.session_id
-            )
-        else:
-            logger.error("清除记忆失败")
-            raise HTTPException(
-                status_code=500,
-                detail="清除记忆失败"
-            )
-
-    except Exception as e:
-        logger.error(f"清除记忆失败: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"清除记忆失败: {str(e)}"
-        )
-
-
-@app.get("/memory/info", response_model=MemoryInfoResponse)
-async def get_memory_info(session_id: str = "default"):
-    """
-    获取指定会话的记忆信息
-    
-    查看当前会话的对话历史和记忆状态。
-    
-    Args:
-        session_id: 会话标识符
-        
-    Returns:
-        会话记忆信息
-    """
-    logger.info(f"获取记忆信息 - 会话: {session_id}")
-
-    try:
-        from src.agents.clinical_agent import enhanced_agent_instance
-        memory_info = enhanced_agent_instance.get_session_info(session_id)
-        return MemoryInfoResponse(
-            session_id=session_id,
-            memory_length=memory_info.get("message_count", 0),
-            has_memory=memory_info.get("message_count", 0) > 0,
-            total_messages=memory_info.get("message_count", 0)
-        )
-    except Exception as e:
-        logger.error(f"获取记忆信息失败: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"获取记忆信息失败: {str(e)}"
-        )
-
 
 @app.get("/config")
 async def get_config():

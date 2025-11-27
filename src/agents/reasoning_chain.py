@@ -8,13 +8,12 @@ import json
 import logging
 import os
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from src.agents.emr_client import EMRHTTPClient
-from src.agents.patient_workspace import patient_workspace_instance
 from src.core.config import config
 from src.utils.helpers import *
 from src.agents.llm_instance import call_llm_with_response, deepseek_client
@@ -24,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 class ReasoningStep:
     """推理步骤类"""
-    
+
     def __init__(self, step_data: Dict[str, Any]):
         self.step_id = step_data.get("step_id")
         self.parent_id = step_data.get("parent_id")
@@ -47,7 +46,7 @@ class ReasoningChain:
         self.deepseek_client = deepseek_client
         self.emr_client = emr_client
         self.execution_results = {}
-        
+
         # 读取医生助手提示
         self.doctor_assistant_prompt = self._load_doctor_assistant_prompt()
 
@@ -103,7 +102,7 @@ class ReasoningChain:
         """执行单个推理步骤"""
         logger.info(f"🔄 执行步骤 {step.step_id}: {step.step_name}")
         step.status = "running"
-        
+
         try:
             if step.strategy == "explain":
                 # 解释性步骤 - 直接调用LLM
@@ -113,7 +112,7 @@ class ReasoningChain:
                     temperature=0.01,
                 )
                 step.result = result.choices[0].message.content
-                
+
             elif step.strategy == "tool":
                 # 工具调用步骤
                 if self.emr_client:
@@ -132,13 +131,13 @@ class ReasoningChain:
                         step.result = await self.emr_client.call_tool("general_query", {"query": step.description})
                 else:
                     step.result = {"error": "EMR客户端未初始化"}
-                    
+
             elif step.strategy == "recursive":
                 # 递归步骤 - 创建新的推理链
                 sub_chain = ReasoningChain(self.deepseek_client, self.emr_client)
                 sub_result = await sub_chain.execute_user_query(step.description, session_id)
                 step.result = sub_result
-                
+
             elif step.strategy == "synthesize":
                 # 综合步骤 - 整合前置步骤结果
                 parent_results = []
@@ -148,7 +147,7 @@ class ReasoningChain:
                             "step_name": parent_step.step_name,
                             "result": parent_step.result
                         })
-                
+
                 synthesis_prompt = f"""
 请综合以下步骤的结果，形成完整的结论：
 
@@ -166,7 +165,7 @@ class ReasoningChain:
                     temperature=0.1,
                 )
                 step.result = result.choices[0].message.content
-                
+
             elif step.strategy == "clarify":
                 # 澄清步骤 - 需要更多信息
                 step.result = {
@@ -174,14 +173,14 @@ class ReasoningChain:
                     "message": step.description,
                     "required_info": step.required_context
                 }
-                
+
             else:
                 step.result = {"error": f"未知策略: {step.strategy}"}
-                
+
             step.status = "completed"
             logger.info(f"✅ 步骤 {step.step_id} 执行完成")
             return step.result
-            
+
         except Exception as e:
             step.status = "failed"
             step.result = {"error": f"步骤执行失败: {str(e)}"}
@@ -191,13 +190,13 @@ class ReasoningChain:
     async def _execute_steps_recursively(self, steps: List[ReasoningStep], session_id: str) -> List[Any]:
         """递归执行所有步骤"""
         results = []
-        
+
         for step in steps:
             # 检查前置条件
             if step.required_context and "前置步骤" in step.required_context:
                 # 等待前置步骤完成
                 pass
-                
+
             # 执行当前步骤
             result = await self._execute_step(step, session_id)
             results.append({
@@ -207,35 +206,35 @@ class ReasoningChain:
                 "result": result,
                 "status": step.status
             })
-            
+
             # 如果有子步骤，递归执行
             child_steps = [s for s in self.steps if s.parent_id == step.step_id]
             if child_steps:
                 child_results = await self._execute_steps_recursively(child_steps, session_id)
                 results.extend(child_results)
-                
+
         return results
 
     async def execute_user_query(self, message: str, session_id: str) -> Dict[str, Any]:
         """使用LLM智能分析用户查询，决定处理策略"""
         logger.info(f"🧠 开始处理用户查询: {message[:50]}...")
-        
+
         try:
             # 1. 分析查询策略
             strategy_data = await self._analyze_query_strategy(message)
-            
+
             # 2. 创建步骤对象
             self.steps = [ReasoningStep(step_data) for step_data in strategy_data]
-            
+
             # 3. 按层级组织步骤
             root_steps = [step for step in self.steps if step.parent_id is None]
-            
+
             # 4. 递归执行所有步骤
             execution_results = await self._execute_steps_recursively(root_steps, session_id)
-            
+
             # 5. 生成最终响应
             final_response = await self._generate_final_response(execution_results, message)
-            
+
             return {
                 "success": True,
                 "response": final_response,
@@ -243,7 +242,7 @@ class ReasoningChain:
                 "steps_count": len(self.steps),
                 "mode": self._detect_mode(strategy_data)
             }
-            
+
         except Exception as e:
             logger.error(f"❌ 推理链执行失败: {e}")
             return {
@@ -274,19 +273,19 @@ class ReasoningChain:
                         "status": result["status"],
                         "result": result_data.get("response", "")
                     })
-        
+
         if not successful_results:
             return "抱歉，无法处理您的查询。请提供更详细的信息或重新表述您的问题。"
-        
+
         # 如果有澄清步骤，优先处理
-        clarification_steps = [r for r in execution_results if 
-                              isinstance(r.get("result"), dict) and 
-                              r.get("result", {}).get("type") == "clarification_needed"]
-        
+        clarification_steps = [r for r in execution_results if
+                               isinstance(r.get("result"), dict) and
+                               r.get("result", {}).get("type") == "clarification_needed"]
+
         if clarification_steps:
             clarification = clarification_steps[0]["result"]
             return f"为了更好的帮助您，我需要了解更多信息：\n\n{clarification['message']}\n\n请提供：{clarification['required_info']}"
-        
+
         # 生成综合响应
         if len(successful_results) == 1:
             # 单个步骤结果
@@ -325,7 +324,7 @@ class ReasoningChain:
     def _detect_mode(self, strategy_data: List[Dict]) -> str:
         """检测处理模式"""
         strategies = [step.get("strategy", "") for step in strategy_data]
-        
+
         if any("tool" in strategy for strategy in strategies):
             return "emr_api"
         elif any("recursive" in strategy for strategy in strategies):
@@ -358,7 +357,7 @@ async def test_enhanced_reasoning_chain():
                 "expected_mode": "standard_reasoning"
             },
             {
-                "name": "工具调用测试", 
+                "name": "工具调用测试",
                 "query": "查看患者 P001 的信息",
                 "expected_mode": "emr_api"
             },

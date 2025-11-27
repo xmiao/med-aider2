@@ -23,7 +23,6 @@ class MedAiderCLI:
 
     def __init__(self, api_url: str = None):
         self.api_url = api_url or self._find_available_server()
-        self.session_id = "cli_session"
 
     def _find_available_server(self) -> str:
         """自动寻找可用的服务器端口"""
@@ -50,7 +49,7 @@ class MedAiderCLI:
                                     print(json.dumps(health_data, indent=2))
                                     test_response = requests.post(
                                         f"{api_url}/chat",
-                                        json={"message": "test", "session_id": "test"},
+                                        json={"message": "test"},
                                         timeout=60
                                     )
                                     # 如果chat端点存在（即使返回错误），也认为是Aider服务
@@ -83,8 +82,7 @@ class MedAiderCLI:
             response = requests.post(
                 f"{self.api_url}/chat",
                 json={
-                    "message": message,
-                    "session_id": self.session_id
+                    "message": message
                 },
                 timeout=120  # 增加超时时间到120秒，适应复杂的临床推理
             )
@@ -99,8 +97,7 @@ class MedAiderCLI:
             response = requests.post(
                 f"{self.api_url}/chat/stream",
                 json={
-                    "message": message,
-                    "session_id": self.session_id
+                    "message": message
                 },
                 stream=True,
                 timeout=120
@@ -120,7 +117,7 @@ class MedAiderCLI:
                                 event_type = event.get('type')
 
                                 if event_type == 'start':
-                                    console.print(f"[dim]会话开始: {event.get('session_id')}[/dim]")
+                                    console.print(f"[dim]会话开始[/dim]")
                                 elif event_type == 'instruction':
                                     console.print(f"[green]✅ {event.get('content')}[/green]")
                                 elif event_type == 'thinking':
@@ -174,7 +171,7 @@ class MedAiderCLI:
         try:
             response = requests.post(
                 f"{self.api_url}/memory/clear",
-                json={"session_id": self.session_id}
+                json={}
             )
             return response.status_code == 200
         except requests.exceptions.RequestException:
@@ -347,7 +344,6 @@ def interactive(ctx, stream):
 
                     # 显示交互过程
                     console.print(f"[dim]请求时间: {result.get('timestamp', '未知')}[/dim]")
-                    console.print(f"[dim]会话ID: {result.get('session_id', '未知')}[/dim]")
 
                     # 处理智能体响应
                     if response_text:
@@ -486,7 +482,6 @@ def config_info(ctx):
     """显示当前配置信息"""
     console.print(Panel.fit(
         f"API服务器: {ctx.obj['cli'].api_url}\n"
-        f"会话ID: {ctx.obj['cli'].session_id}\n"
         f"OpenAI模型: {config.AGENT_MODEL}\n"
         f"温度: {config.AGENT_TEMPERATURE}",
         title="CLI配置"

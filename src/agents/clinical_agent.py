@@ -65,57 +65,35 @@ class ClinicalAgent:
             raise
 
     @time_operation("clinical_chat")
-    async def chat(self, message: str, session_id: str = "default") -> Dict[str, Any]:
+    async def chat(self, message: str) -> Dict[str, Any]:
         """
         与增强版临床智能体进行对话
         
         Args:
             message: 用户输入的消息内容
-            session_id: 会话标识符
             
         Returns:
             包含临床推理过程和结果的响应
         """
-        logger.info(f"💬 处理临床对话 [{session_id}]: {message[:50]}...")
+        logger.info(f"💬 处理临床对话: {message[:50]}...")
 
         try:
-            # 获取当前会话的历史上下文
-            session_history = self.get_session_history(session_id)
-
-            # 构建上下文信息
-            context_messages = []
-            if session_history:
-                # 添加最近的历史对话（最多5轮）
-                recent_history = session_history[-5:]  # 限制历史长度避免token超限
-                for history_item in recent_history:
-                    context_messages.append({
-                        "role": "user",
-                        "content": history_item["user_message"]
-                    })
-                    if history_item["agent_response"]:
-                        context_messages.append({
-                            "role": "assistant",
-                            "content": history_item["agent_response"]
-                        })
-
             # 使用增强版临床推理引擎处理对话，传递上下文
             result = await self.reasoning_engine.execute_user_query(
-                message,
-                session_id
+                message
             )
 
-            # 记录会话历史
-            if session_id not in self.sessions:
-                self.sessions[session_id] = []
+            # 确保结果是字典格式
+            if not isinstance(result, dict):
+                result = {
+                    "success": True,
+                    "response": str(result) if result else "处理完成",
+                    "mode": "standard_reasoning"
+                }
 
-            self.sessions[session_id].append({
-                "timestamp": self._get_timestamp(),
-                "user_message": message,
-                "agent_response": result.get("response", ""),
-                "mode": result.get("mode", "unknown"),
-                "tools_used": result.get("tools_used", []),
-                "reasoning_steps": result.get("reasoning_chain", [])
-            })
+            # 确保包含必需的字段
+            if "timestamp" not in result:
+                result["timestamp"] = self._get_timestamp()
 
             return result
 
@@ -124,31 +102,8 @@ class ClinicalAgent:
             return {
                 "success": False,
                 "error": f"临床对话处理失败: {e}",
-                "session_id": session_id,
                 "timestamp": self._get_timestamp()
             }
-
-    def get_session_history(self, session_id: str = "default") -> List[Dict[str, Any]]:
-        """获取会话历史"""
-        return self.sessions.get(session_id, [])
-
-    def clear_session(self, session_id: str = "default") -> bool:
-        """清除指定会话的历史"""
-        if session_id in self.sessions:
-            self.sessions[session_id] = []
-            logger.info(f"🗑️  已清除会话 {session_id} 的历史")
-            return True
-        return False
-
-    def get_session_info(self, session_id: str = "default") -> Dict[str, Any]:
-        """获取会话信息"""
-        history = self.get_session_history(session_id)
-        return {
-            "session_id": session_id,
-            "message_count": len(history),
-            "last_active": history[-1]["timestamp"] if history else None,
-            "modes_used": list(set(msg["mode"] for msg in history)) if history else []
-        }
 
     def _get_timestamp(self) -> str:
         """获取时间戳"""
@@ -160,13 +115,12 @@ enhanced_agent_instance = ClinicalAgent()
 
 
 # 同步包装方法
-def sync_chat(message: str, session_id: str = "default") -> Dict[str, Any]:
+def sync_chat(message: str) -> Dict[str, Any]:
     """
     同步聊天方法包装器
     
     Args:
         message: 用户输入的消息内容
-        session_id: 会话标识符
         
     Returns:
         包含临床推理过程和结果的响应
@@ -180,11 +134,11 @@ def sync_chat(message: str, session_id: str = "default") -> Dict[str, Any]:
 
     if loop.is_running():
         # 如果事件循环已经在运行，使用 run_coroutine_threadsafe
-        future = asyncio.run_coroutine_threadsafe(enhanced_agent_instance.chat(message, session_id), loop)
+        future = asyncio.run_coroutine_threadsafe(enhanced_agent_instance.chat(message), loop)
         return future.result()
     else:
         # 否则使用 run_until_complete
-        return loop.run_until_complete(enhanced_agent_instance.chat(message, session_id))
+        return loop.run_until_complete(enhanced_agent_instance.chat(message))
 
 
 async def test_enhanced_clinical_agent():

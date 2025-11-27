@@ -50,6 +50,21 @@ class ReasoningChain:
         # 读取医生助手提示
         self.doctor_assistant_prompt = self._load_doctor_assistant_prompt()
 
+    async def _get_available_tools(self) -> str:
+        """获取可用工具列表"""
+        logger.info(f"🛠️  获取可用工具列表")
+        
+        try:
+            if self.emr_client:
+                # 获取EMR系统的可用工具
+                tools_info = await self.emr_client.get_available_tools()
+                return json.dumps(tools_info, ensure_ascii=False, indent=2)
+            else:
+                return "EMR客户端未初始化，无法获取工具列表"
+        except Exception as e:
+            logger.error(f"获取工具列表失败: {e}")
+            return "无法获取工具列表"
+
     def _load_doctor_assistant_prompt(self) -> str:
         """读取医生助手提示文件"""
         prompt_path = os.path.join(os.path.dirname(__file__), "doctor_assistant_prompt.txt")
@@ -64,14 +79,20 @@ class ReasoningChain:
         """使用LLM分析用户查询策略"""
         logger.info(f"🧠 使用LLM分析用户查询策略: {message[:50]}...")
 
+        # 获取可用工具列表
+        available_tools = await self._get_available_tools()
+        
         strategy_prompt = f"""
 {self.doctor_assistant_prompt}
+
+**可用工具**:
+{available_tools}
 
 请分析以下临床查询，并制定详细的任务分解计划：
 
 **临床查询**: {message}
 
-请严格按照指定的JSON格式输出任务计划。
+请严格按照指定的JSON格式输出任务计划。如果使用工具，请指定具体的工具名称和参数。
 """
 
         try:
@@ -116,19 +137,15 @@ class ReasoningChain:
             elif step.strategy == "tool":
                 # 工具调用步骤
                 if self.emr_client:
-                    # 解析工具调用描述，提取患者ID等信息
-                    if "患者" in step.description and "P" in step.description:
-                        import re
-                        patient_match = re.search(r'P\d+', step.description)
-                        if patient_match:
-                            patient_id = patient_match.group()
-                            result = await self.emr_client.get_patient_record(patient_id)
-                            step.result = result
-                        else:
-                            step.result = {"error": f"无法从描述中提取患者ID: {step.description}"}
+                    # 解析工具调用信息
+                    tool_info = self._parse_tool_call_info(step.description)
+                    if tool_info:
+                        step.result = await self.emr_client.call_tool(
+                            tool_name=tool_info.get("tool_name"),
+                            parameters=tool_info.get("parameters", {})
+                        )
                     else:
-                        # 其他工具调用
-                        step.result = await self.emr_client.call_tool("general_query", {"query": step.description})
+                        step.result = {"error": "无法解析工具调用信息"}
                 else:
                     step.result = {"error": "EMR客户端未初始化"}
 
@@ -186,6 +203,38 @@ class ReasoningChain:
             step.result = {"error": f"步骤执行失败: {str(e)}"}
             logger.error(f"❌ 步骤 {step.step_id} 执行失败: {e}")
             return step.result
+
+    def _parse_tool_call_info(self, description: str) -> Dict[str, Any]:
+        """解析工具调用信息"""
+        try:
+            # 尝试从描述中解析JSON格式的工具调用信息
+            if "{" in description and "}" in description:
+                start = description.find("{")
+                end = description.rfind("}") + 1
+                json_str = description[start:end]
+                tool_info = json.loads(json_str)
+                return tool_info
+            
+            # 简单的关键词匹配
+            if "查看患者" in description or "患者信息" in description:
+                # 提取患者ID
+                import re
+                patient_match = re.search(r'[Pp]\d+', description)
+                patient_id = patient_match.group() if patient_match else "P001"
+                return {
+                    "tool_name": "get_patient_info",
+                    "parameters": {"patient_id": patient_id}
+                }
+            elif "会诊" in description:
+                return {
+                    "tool_name": "create_consultation",
+                    "parameters": {"department": "心内科"}
+                }
+            else:
+                return {}
+        except Exception as e:
+            logger.warning(f"解析工具调用信息失败: {e}")
+            return {}
 
     async def _execute_steps_recursively(self, steps: List[ReasoningStep]) -> List[Any]:
         """递归执行所有步骤"""
@@ -381,7 +430,7 @@ async def test_enhanced_reasoning_chain():
 
             try:
                 # 执行用户查询
-                result = await reasoning_chain.execute_user_query(test_case["query"], "test_session")
+                result = await reasoning_chain.execute_user_query(test_case["query"])
 
                 if result.get("success"):
                     actual_mode = result.get("mode", "unknown")

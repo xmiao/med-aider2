@@ -30,6 +30,7 @@ class ReasoningStep:
         self.strategy = step_data.get("strategy")
         self.step_name = step_data.get("step_name")
         self.description = step_data.get("description")
+        self.tool_info = step_data.get("tool_info")
         self.required_context = step_data.get("required_context")
         self.expected_output = step_data.get("expected_output")
         self.confidence = step_data.get("confidence", 0.5)
@@ -138,16 +139,46 @@ class ReasoningChain:
                 # 工具调用步骤
                 if self.emr_client:
                     # 解析工具调用信息
-                    tool_info = self._parse_tool_call_info(step.description)
+                    print(step.tool_info)
+                    tool_info = step.tool_info
                     if tool_info:
                         step.result = await self.emr_client.call_tool(
                             tool_name=tool_info.get("tool_name"),
-                            parameters=tool_info.get("parameters", {})
+                            arguments=tool_info.get("parameters", {})
                         )
                     else:
                         step.result = {"error": "无法解析工具调用信息"}
                 else:
                     step.result = {"error": "EMR客户端未初始化"}
+                
+                # 整理工具输出信息
+                if step.result and not isinstance(step.result, dict) or "error" not in step.result:
+                    # 构造prompt，使用大语言模型整理工具输出
+                    tool_output_prompt = f"""
+请根据要求整理以下工具调用的输出结果: 
+要求：
+------
+{step.description}
+
+原始信息：
+-------
+{json.dumps(step.result, ensure_ascii=False, indent=2)}
+
+准确严谨回应要求
+
+请用中文回答，保持专业性和可读性。
+"""
+                    try:
+                        formatted_result = await call_llm_with_response(
+                            user_prompt=tool_output_prompt,
+                            model=config.AGENT_MODEL,
+                            temperature=0.1,
+                        )
+                        step.result = formatted_result.choices[0].message.content
+                    except Exception as e:
+                        logger.warning(f"工具输出整理失败，使用原始结果: {e}")
+                        # 如果整理失败，保持原始结果
+                        step.result = f"工具调用原始结果:\n{json.dumps(step.result, ensure_ascii=False, indent=2)}"
 
             elif step.strategy == "recursive":
                 # 递归步骤 - 创建新的推理链
@@ -203,38 +234,6 @@ class ReasoningChain:
             step.result = {"error": f"步骤执行失败: {str(e)}"}
             logger.error(f"❌ 步骤 {step.step_id} 执行失败: {e}")
             return step.result
-
-    def _parse_tool_call_info(self, description: str) -> Dict[str, Any]:
-        """解析工具调用信息"""
-        try:
-            # 尝试从描述中解析JSON格式的工具调用信息
-            if "{" in description and "}" in description:
-                start = description.find("{")
-                end = description.rfind("}") + 1
-                json_str = description[start:end]
-                tool_info = json.loads(json_str)
-                return tool_info
-            
-            # 简单的关键词匹配
-            if "查看患者" in description or "患者信息" in description:
-                # 提取患者ID
-                import re
-                patient_match = re.search(r'[Pp]\d+', description)
-                patient_id = patient_match.group() if patient_match else "P001"
-                return {
-                    "tool_name": "get_patient_info",
-                    "parameters": {"patient_id": patient_id}
-                }
-            elif "会诊" in description:
-                return {
-                    "tool_name": "create_consultation",
-                    "parameters": {"department": "心内科"}
-                }
-            else:
-                return {}
-        except Exception as e:
-            logger.warning(f"解析工具调用信息失败: {e}")
-            return {}
 
     async def _execute_steps_recursively(self, steps: List[ReasoningStep]) -> List[Any]:
         """递归执行所有步骤"""

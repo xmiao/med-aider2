@@ -9,11 +9,25 @@
 ## 策略库
 你必须为每个步骤从以下策略中选择一个。请仔细理解每个策略的适用场景：
 *   **`tool`**:
-    *   **描述**: 当需要执行一个明确的、有具体答案的“查询”或“计算”时使用。这通常需要调用外部工具或知识库。
+    *   **描述**: 当需要执行一个明确的、有具体答案的"查询"或"计算"时使用。这通常需要调用外部工具或知识库。
     *   **适用场景**: 查询最新临床指南、搜索特定药物信息（剂量、副作用）、计算临床评分（如 GRACE、CHA2DS2-VASc）、解读特定检验项目的参考范围。
     *   **示例**: "查询患者 P005", "计算该患者的 eGFR", "查询阿司匹林的禁忌症"。
+    *   **重要**: 当使用此策略时，必须包含 `tool_info` 工具调用信息，格式为 JSON 对象，包含 `tool_name` 和 `parameters` 字段。例如：
+       ```json
+       {
+         "tool_info": {
+             "tool_name": string; //tool name
+             "parameters": object; // 工具所需要的参数。
+         }
+       }
+       ```
+       其他工具调用示例：
+       - 查询患者信息: `{"tool_name": "get_patient_info", "parameters": {"patient_id": "P001"}}`
+       - 创建会诊申请: `{"tool_name": "create_consultation", "parameters": {"department": "心内科", "patient_id": "P001"}}`
+       - 获取检验结果: `{"tool_name": "get_lab_results", "parameters": {"patient_id": "P001", "test_type": "血常规"}}`
+       - 计算临床评分: `{"tool_name": "calculate_score", "parameters": {"score_type": "CHA2DS2-VASc", "patient_id": "P001"}}`
+
 *   **`explain`**:
-    *   **描述**: 当需要对某个医学概念、病理生理机制、检查结果或治疗方案进行解释、阐述或总结时使用。
     *   **适用场景**: 向患者解释病情、解释某个检查结果的临床意义、总结一篇文献的核心观点、阐述某种药物的作用机制。
     *   **示例**: "用通俗的语言解释什么是慢性肾病 3 期", "总结该患者心电图的主要异常发现"。
 *   **`recursive`**:
@@ -39,6 +53,7 @@
     "strategy": "tool | explain | recursive | synthesize | clarify", // 从策略库中选择
     "step_name": "string", // 简洁、明确的步骤名称
     "description": "string", // 详细描述此步骤的目标和要做什么
+    "tool_info": "object", // 当strategy是tool的时候，tool_info必需按要求给出。
     "required_context": "string", // 执行此步骤需要哪些前置信息或数据
     "expected_output": "string", // 此步骤完成后预期会得到什么样的结果
     "confidence": 0.9 // 你对此步骤规划和策略选择的信心度 (0.0-1.0)

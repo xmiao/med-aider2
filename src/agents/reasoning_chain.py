@@ -257,11 +257,23 @@ class ReasoningChain:
         # 收集所有成功步骤的结果
         successful_results = []
         for result in execution_results:
-            if result["status"] == "completed" and result["result"]:
-                if isinstance(result["result"], dict) and "error" not in result["result"]:
+            if result.get("status") == "completed" and result.get("result"):
+                result_data = result["result"]
+                # 处理递归步骤的结果
+                if isinstance(result_data, dict):
+                    if "error" not in result_data:
+                        successful_results.append(result)
+                elif isinstance(result_data, str):
                     successful_results.append(result)
-                elif isinstance(result["result"], str):
-                    successful_results.append(result)
+                # 处理递归步骤返回的完整结果对象
+                elif hasattr(result_data, 'get') and isinstance(result_data.get("response"), str):
+                    successful_results.append({
+                        "step_id": result["step_id"],
+                        "step_name": result["step_name"],
+                        "strategy": result["strategy"],
+                        "status": result["status"],
+                        "result": result_data.get("response", "")
+                    })
         
         if not successful_results:
             return "抱歉，无法处理您的查询。请提供更详细的信息或重新表述您的问题。"

@@ -99,10 +99,9 @@ class ClinicalAgent:
                         })
 
             # 使用增强版临床推理引擎处理对话，传递上下文
-            result = await self.reasoning_engine.execute_clinical_dialogue(
+            result = await self.reasoning_engine.execute_user_query(
                 message,
-                session_id,
-                context_messages
+                session_id
             )
 
             # 记录会话历史

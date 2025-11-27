@@ -55,7 +55,7 @@ class PatientWorkspace:
             "emr_context": ["emr_context"]
         }
 
-    async def open_patient(self, patient_id: str, session_id: str = "default") -> Dict[str, Any]:
+    async def open_patient(self, patient_id: str) -> Dict[str, Any]:
         """
         打开患者，完整更新患者的数据空间
         
@@ -108,7 +108,7 @@ class PatientWorkspace:
             }
 
     async def update_patient_data(self, patient_id: str, data_type: str,
-                                  new_data: Dict[str, Any], session_id: str = "default") -> Dict[str, Any]:
+                                  new_data: Dict[str, Any]) -> Dict[str, Any]:
         """
         更新患者数据，动态更新工作空间
         
@@ -143,9 +143,6 @@ class PatientWorkspace:
             if self.current_patient and self.current_patient.patient_id == patient_id:
                 self.current_patient = patient_data
 
-            # 更新会话上下文
-            self._update_session_context(session_id, data_type, new_data)
-
             logger.info(f"✅ 成功更新患者 {patient_id} 的 {data_type} 数据")
 
             return {
@@ -153,7 +150,6 @@ class PatientWorkspace:
                 "patient_id": patient_id,
                 "data_type": data_type,
                 "last_updated": patient_data.last_updated,
-                "session_id": session_id,
                 "message": f"已成功更新患者 {patient_data.name} 的 {data_type} 数据"
             }
 
@@ -161,61 +157,7 @@ class PatientWorkspace:
             logger.error(f"❌ 更新患者 {patient_id} 的 {data_type} 数据失败: {e}")
             return {
                 "success": False,
-                "error": f"更新患者数据失败: {e}",
-                "session_id": session_id
-            }
-
-    def close_patient(self, patient_id: str, session_id: str = "default") -> Dict[str, Any]:
-        """
-        关闭患者，清理工作空间
-        
-        Args:
-            patient_id: 患者ID
-            session_id: 会话ID
-            
-        Returns:
-            关闭结果
-        """
-        logger.info(f"🔒 关闭患者 {patient_id}...")
-
-        try:
-            if patient_id in self.patient_cache:
-                patient_name = self.patient_cache[patient_id].name
-                del self.patient_cache[patient_id]
-
-                # 如果是当前患者，清空当前患者
-                if self.current_patient and self.current_patient.patient_id == patient_id:
-                    self.current_patient = None
-
-                # 清理会话上下文
-                if session_id in self.session_contexts:
-                    session_context = self.session_contexts[session_id]
-                    if session_context.get("current_patient_id") == patient_id:
-                        session_context["current_patient"] = None
-                        session_context["current_patient_id"] = None
-
-                logger.info(f"✅ 成功关闭患者 {patient_id}")
-
-                return {
-                    "success": True,
-                    "patient_id": patient_id,
-                    "patient_name": patient_name,
-                    "session_id": session_id,
-                    "message": f"已关闭患者 {patient_name}"
-                }
-            else:
-                return {
-                    "success": False,
-                    "error": f"患者 {patient_id} 未打开",
-                    "session_id": session_id
-                }
-
-        except Exception as e:
-            logger.error(f"❌ 关闭患者 {patient_id} 失败: {e}")
-            return {
-                "success": False,
-                "error": f"关闭患者失败: {e}",
-                "session_id": session_id
+                "error": f"更新患者数据失败: {e}"
             }
 
 

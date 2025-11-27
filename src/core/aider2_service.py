@@ -110,10 +110,7 @@ async def chat_with_agent(request: ChatRequest):
 
     try:
         # 直接使用全局智能体实例进行异步对话
-        result = await enhanced_agent_instance.chat(
-            message=request.message,
-            session_id="api_session"
-        )
+        result = await enhanced_agent_instance.chat(message=request.message)
 
         if result["success"]:
             logger.info(f"聊天请求处理成功")
@@ -154,10 +151,7 @@ async def async_chat_with_agent(request: ChatRequest):
 
     try:
         # 使用异步聊天方法
-        result = await enhanced_agent_instance.chat(
-            message=request.message,
-            session_id="api_session_async"
-        )
+        result = await enhanced_agent_instance.chat(message=request.message)
 
         if result["success"]:
             logger.info(f"异步聊天请求处理成功")
@@ -203,10 +197,7 @@ async def stream_chat_with_agent(request: ChatRequest):
             yield f"data: {json.dumps({'type': 'start'})}\n\n"
 
             # 使用智能体进行对话
-            result = await enhanced_agent_instance.chat(
-                message=request.message,
-                session_id="api_session_stream"
-            )
+            result = await enhanced_agent_instance.chat(message=request.message)
 
             if result["success"]:
                 # 发送推理过程事件

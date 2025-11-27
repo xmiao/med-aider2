@@ -210,7 +210,7 @@ class ReasoningChain:
             # 如果有子步骤，递归执行
             child_steps = [s for s in self.steps if s.parent_id == step.step_id]
             if child_steps:
-                child_results = await self._execute_steps_recursively(child_steps, session_id)
+                child_results = await self._execute_steps_recursively(child_steps)
                 results.extend(child_results)
 
         return results

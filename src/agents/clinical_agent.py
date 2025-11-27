@@ -65,7 +65,7 @@ class ClinicalAgent:
             raise
 
     @time_operation("clinical_chat")
-    async def chat(self, message: str, session_id: str = "default") -> Dict[str, Any]:
+    async def chat(self, message: str) -> Dict[str, Any]:
         """
         与增强版临床智能体进行对话
         
@@ -191,7 +191,7 @@ async def test_enhanced_clinical_agent():
             print(f"   查询: {test_case['query'][:60]}...")
 
             try:
-                result = await agent.chat(test_case["query"], "test_session")
+                result = await agent.chat(test_case["query"])
 
                 if result.get("success"):
                     actual_mode = result.get("mode", "unknown")

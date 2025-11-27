@@ -900,9 +900,11 @@ class UnifiedEMRService:
 
             # 验证工具是否存在
             if request.tool_name not in TOOL_REGISTRY:
+                msg = f"工具 '{request.tool_name}' 不存在。可用工具: {list(TOOL_REGISTRY.keys())}"
+                print(msg)
                 raise HTTPException(
                     status_code=404,
-                    detail=f"工具 '{request.tool_name}' 不存在。可用工具: {list(TOOL_REGISTRY.keys())}"
+                    detail=msg
                 )
 
             try:

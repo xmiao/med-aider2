@@ -3,6 +3,7 @@
 提供灵活的患者数据管理，支持完整的数据空间更新和会话数据源集成
 """
 
+import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -55,9 +56,67 @@ class PatientWorkspace:
             "emr_context": ["emr_context"]
         }
 
+    async def _update_patient_data_with_llm(self, patient_data: PatientData, new_info: str) -> PatientData:
+        """使用LLM统一更新患者数据"""
+        try:
+            from src.agents.llm_instance import call_llm_with_response
+            from src.core.config import config
+            
+            # 构建LLM提示
+            llm_prompt = f"""
+请根据以下新信息更新患者数据结构：
 
-    def _build_patient_data(self, patient_record: Dict[str, Any]) -> PatientData:
-        """构建患者数据结构"""
+**当前患者数据**:
+- 患者ID: {patient_data.patient_id}
+- 姓名: {patient_data.name}
+- 年龄: {patient_data.age}
+- 性别: {patient_data.gender}
+- 医疗史: {patient_data.medical_history}
+- 当前就诊: {patient_data.current_visit}
+- 评估: {patient_data.assessment}
+- 治疗计划: {patient_data.treatment_plan}
+
+**新收集的信息**:
+{new_info}
+
+请分析新信息并更新相应的数据结构。返回更新后的JSON格式数据，包含以下字段：
+- medical_history: 更新的医疗史
+- current_visit: 更新的当前就诊信息
+- assessment: 更新的评估信息
+- treatment_plan: 更新的治疗计划
+
+请确保只更新相关字段，保持数据结构的一致性。
+"""
+
+            response = await call_llm_with_response(
+                user_prompt=llm_prompt,
+                model=config.AGENT_MODEL,
+                temperature=0.1,
+                response_format_type='json_object'
+            )
+            
+            updated_data = json.loads(response.choices[0].message.content)
+            
+            # 更新患者数据
+            if 'medical_history' in updated_data:
+                patient_data.medical_history.update(updated_data['medical_history'])
+            if 'current_visit' in updated_data:
+                patient_data.current_visit.update(updated_data['current_visit'])
+            if 'assessment' in updated_data:
+                patient_data.assessment.update(updated_data['assessment'])
+            if 'treatment_plan' in updated_data:
+                patient_data.treatment_plan.update(updated_data['treatment_plan'])
+            
+            # 更新最后修改时间
+            patient_data.last_updated = datetime.now().isoformat()
+            
+            logger.info(f"✅ 使用LLM成功更新患者 {patient_data.patient_id} 的数据")
+            return patient_data
+            
+        except Exception as e:
+            logger.error(f"❌ 使用LLM更新患者数据失败: {e}")
+            return patient_data
+
 
     async def open_patient(self, patient_id: str) -> Dict[str, Any]:
         """
@@ -165,7 +224,21 @@ class PatientWorkspace:
             }
 
     def _update_patient_field(self, patient_data: PatientData, data_type: str, new_data: Dict[str, Any]):
-
+        """更新患者字段"""
+        if data_type == "basic_info":
+            patient_data.name = new_data.get('name', patient_data.name)
+            patient_data.age = new_data.get('age', patient_data.age)
+            patient_data.gender = new_data.get('gender', patient_data.gender)
+        elif data_type == "medical_history":
+            patient_data.medical_history.update(new_data)
+        elif data_type == "current_status":
+            patient_data.current_visit.update(new_data)
+        elif data_type == "assessment":
+            patient_data.assessment.update(new_data)
+        elif data_type == "treatment":
+            patient_data.treatment_plan.update(new_data)
+        elif data_type == "emr_context":
+            patient_data.emr_context.update(new_data)
 
 # 全局患者工作空间实例
 patient_workspace_instance = PatientWorkspace()
@@ -220,4 +293,4 @@ if __name__ == "__main__":
     import asyncio
 
     # 运行测试
-    asyncio.run(test_patient_workspace())
+

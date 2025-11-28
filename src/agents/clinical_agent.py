@@ -68,9 +68,9 @@ class ClinicalAgent:
             logger.error(f"❌ 初始化 DeepSeek 客户端失败: {e}")
             raise
 
-    def _update_patient_context(self) -> str:
+    def _get_patient_context_for_llm(self) -> str:
         """获取当前患者的上下文信息用于LLM"""
-        //todo: 利用 llm，更新患者工作区
+        return self.patient_workspace.get_patient_context_for_llm()
 
     @time_operation("clinical_chat")
     async def chat(self, message: str) -> Dict[str, Any]:
@@ -140,6 +140,7 @@ class ClinicalAgent:
                 "error": f"临床对话处理失败: {e}",
                 "timestamp": self._get_timestamp()
             }
+
 
     def _get_timestamp(self) -> str:
         """获取时间戳"""

@@ -152,35 +152,6 @@ class ReasoningChain:
                     step.result = {"error": "EMR客户端未初始化"}
                 return step.result
 
-                # 整理工具输出信息
-                if step.result and not isinstance(step.result, dict) or "error" not in step.result:
-                    # 构造prompt，使用大语言模型整理工具输出
-                    tool_output_prompt = f"""
-请根据要求整理以下工具调用的输出结果: 
-要求：
-------
-{step.description}
-
-原始信息：
--------
-{json.dumps(step.result, ensure_ascii=False, indent=2)}
-
-准确严谨回应要求
-
-请用中文回答，保持专业性和可读性。
-"""
-                    try:
-                        formatted_result = await call_llm_with_response(
-                            user_prompt=tool_output_prompt,
-                            model=config.AGENT_MODEL,
-                            temperature=0.1,
-                        )
-                        step.result = formatted_result.choices[0].message.content
-                    except Exception as e:
-                        logger.warning(f"工具输出整理失败，使用原始结果: {e}")
-                        # 如果整理失败，保持原始结果
-                        step.result = f"工具调用原始结果:\n{json.dumps(step.result, ensure_ascii=False, indent=2)}"
-
             elif step.strategy == "recursive":
                 # 递归步骤 - 创建新的推理链
                 sub_chain = ReasoningChain(self.deepseek_client, self.emr_client)

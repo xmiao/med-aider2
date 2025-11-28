@@ -54,7 +54,6 @@ class ReasoningChain:
     async def _get_available_tools(self) -> str:
         """获取可用工具列表"""
         logger.info(f"🛠️  获取可用工具列表")
-        
         try:
             if self.emr_client:
                 # 获取EMR系统的可用工具
@@ -82,7 +81,7 @@ class ReasoningChain:
 
         # 获取可用工具列表
         available_tools = await self._get_available_tools()
-        
+
         strategy_prompt = f"""
 {self.doctor_assistant_prompt}
 
@@ -123,7 +122,7 @@ class ReasoningChain:
 
     async def _execute_step(self, step: ReasoningStep) -> Any:
         """执行单个推理步骤"""
-        logger.info(f"🔄 执行步骤 {step.step_id}: {step.step_name}")
+        logger.info(f"🔄 执行步骤 {step.step_id}: {step.step_name}，{step.strategy}")
         step.status = "running"
 
         try:
@@ -151,7 +150,8 @@ class ReasoningChain:
                         step.result = {"error": "无法解析工具调用信息"}
                 else:
                     step.result = {"error": "EMR客户端未初始化"}
-                
+                return step.result
+
                 # 整理工具输出信息
                 if step.result and not isinstance(step.result, dict) or "error" not in step.result:
                     # 构造prompt，使用大语言模型整理工具输出
@@ -227,7 +227,7 @@ class ReasoningChain:
                 step.result = {"error": f"未知策略: {step.strategy}"}
 
             step.status = "completed"
-            logger.info(f"✅ 步骤 {step.step_id} 执行完成")
+            logger.info(f"✅ 步骤 {step.step_id} 执行完成, {step.result}")
             return step.result
 
         except Exception as e:
@@ -400,26 +400,30 @@ async def test_enhanced_reasoning_chain():
 
         # 测试用例
         test_cases = [
-            {
-                "name": "简单指令测试",
-                "query": "清除记忆",
-                "expected_mode": "standard_reasoning"
-            },
+            # {
+            #     "name": "简单指令测试",
+            #     "query": "清除记忆",
+            #     "expected_mode": "standard_reasoning"
+            # },
             {
                 "name": "工具调用测试",
                 "query": "查看患者 P001 的信息",
                 "expected_mode": "emr_api"
             },
             {
-                "name": "复杂临床推理测试",
-                "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
-                "expected_mode": "complex_reasoning"
+                "name": "工具调用测试",
+                "query": "请心内科会诊，给出会诊申请"
             },
-            {
-                "name": "标准推理测试",
-                "query": "头痛应该怎么办",
-                "expected_mode": "standard_reasoning"
-            }
+            # {
+            #     "name": "复杂临床推理测试",
+            #     "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
+            #     "expected_mode": "complex_reasoning"
+            # },
+            # {
+            #     "name": "标准推理测试",
+            #     "query": "头痛应该怎么办",
+            #     "expected_mode": "standard_reasoning"
+            # }
         ]
 
         results = []

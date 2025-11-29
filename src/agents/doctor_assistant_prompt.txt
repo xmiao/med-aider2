@@ -27,6 +27,8 @@
        - 获取检验结果: `{"tool_name": "get_lab_results", "parameters": {"patient_id": "P001", "test_type": "血常规"}}`
        - 计算临床评分: `{"tool_name": "calculate_score", "parameters": {"score_type": "CHA2DS2-VASc", "patient_id": "P001"}}`
 
+
+
 *   **`explain`**:
     *   **适用场景**: 向患者解释病情、解释某个检查结果的临床意义、总结一篇文献的核心观点、阐述某种药物的作用机制。
     *   **示例**: "用通俗的语言解释什么是慢性肾病 3 期", "总结该患者心电图的主要异常发现"。

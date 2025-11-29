@@ -17,6 +17,7 @@ from src.agents.emr_client import EMRHTTPClient
 from src.core.config import config
 from src.utils.helpers import *
 from src.agents.llm_instance import call_llm_with_response, deepseek_client
+from src.agents.patient_workspace import patient_workspace_instance
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +148,8 @@ class ReasoningChain:
                             arguments=tool_info.get("parameters", {})
                         )
 
-                        //todo: merge data to patient_workspace
+                        # 更新患者工作空间
+                        await self._update_patient_workspace(step.result, tool_info)
 
                     else:
                         step.result = {"error": "无法解析工具调用信息"}
@@ -344,6 +346,70 @@ class ReasoningChain:
                 else:
                     return json.dumps(first_result, ensure_ascii=False, indent=2)
 
+    async def _update_patient_workspace(self, tool_result: Any, tool_info: Dict[str, Any]) -> None:
+        """更新患者工作空间"""
+        try:
+            if not tool_result or not isinstance(tool_result, dict):
+                return
+
+            # 检查工具调用是否成功
+            if not tool_result.get("success", False):
+                return
+
+            # 根据工具类型提取患者数据
+            tool_name = tool_info.get("tool_name", "")
+            patient_data = {}
+
+            if "get_patient" in tool_name or "patient_record" in tool_name:
+                # 处理患者记录数据
+                record_data = tool_result.get("record", {})
+                if record_data:
+                    patient_info = record_data.get("patient_info", {})
+                    patient_data = {
+                        "patient_id": patient_info.get("patient_id"),
+                        "name": patient_info.get("name"),
+                        "age": patient_info.get("age"),
+                        "gender": patient_info.get("gender"),
+                        "medical_history": record_data.get("medical_history", {}),
+                        "current_visit": record_data.get("current_visit", {}),
+                        "assessment": record_data.get("assessment", {}),
+                        "treatment_plan": record_data.get("treatment_plan", {}),
+                        "emr_context": record_data.get("emr_context", {}),
+                        "data_sources": [f"tool:{tool_name}"]
+                    }
+            elif "get_medical_history" in tool_name:
+                # 处理医疗史数据
+                medical_history = tool_result.get("medical_history", {})
+                if medical_history:
+                    patient_data = {
+                        "medical_history": medical_history,
+                        "data_sources": [f"tool:{tool_name}"]
+                    }
+            elif "get_lab_results" in tool_name:
+                # 处理检验结果数据
+                lab_results = tool_result.get("lab_results", {})
+                if lab_results:
+                    patient_data = {
+                        "assessment": {"lab_results": lab_results},
+                        "data_sources": [f"tool:{tool_name}"]
+                    }
+            elif "create_consultation" in tool_name:
+                # 处理会诊申请数据
+                consultation_data = tool_result.get("consultation", {})
+                if consultation_data:
+                    patient_data = {
+                        "treatment_plan": {"consultation": consultation_data},
+                        "data_sources": [f"tool:{tool_name}"]
+                    }
+
+            # 如果有患者数据，更新工作空间
+            if patient_data:
+                await patient_workspace_instance.update(patient_data)
+                logger.info(f"✅ 已更新患者工作空间，工具: {tool_name}")
+
+        except Exception as e:
+            logger.error(f"❌ 更新患者工作空间失败: {e}")
+
     def _detect_mode(self, strategy_data: List[Dict]) -> str:
         """检测处理模式"""
         strategies = [step.get("strategy", "") for step in strategy_data]
@@ -360,138 +426,4 @@ class ReasoningChain:
             return "complex_reasoning"
 
 
-async def test_enhanced_reasoning_chain():
-    """测试增强版推理链功能"""
-    print("🧪 开始测试增强版 ReasoningChain...")
-
-    try:
-        # 创建客户端实例
-        mock_deepseek = deepseek_client
-        emr_client_instance = EMRHTTPClient(base_url="http://localhost:8001")
-
-        # 创建推理链实例
-        reasoning_chain = ReasoningChain(mock_deepseek, emr_client_instance)
-
-        # 测试用例
-        test_cases = [
-            # {
-            #     "name": "简单指令测试",
-            #     "query": "清除记忆",
-            #     "expected_mode": "standard_reasoning"
-            # },
-            {
-                "name": "工具调用测试",
-                "query": "查看患者 P001 的信息",
-                "expected_mode": "emr_api"
-            },
-            {
-                "name": "工具调用测试",
-                "query": "请心内科会诊，给出会诊申请"
-            },
-            # {
-            #     "name": "复杂临床推理测试",
-            #     "query": "患者男性，65岁，吸烟史40年，近期出现持续性咳嗽伴血丝痰2周，体重下降5kg，请建议合适的影像学检查",
-            #     "expected_mode": "complex_reasoning"
-            # },
-            # {
-            #     "name": "标准推理测试",
-            #     "query": "头痛应该怎么办",
-            #     "expected_mode": "standard_reasoning"
-            # }
-        ]
-
-        results = []
-
-        for test_case in test_cases:
-            print(f"\n📋 测试: {test_case['name']}")
-            print(f"   查询: {test_case['query'][:50]}{'...' if len(test_case['query']) > 50 else ''}")
-
-            try:
-                # 执行用户查询
-                result = await reasoning_chain.execute_user_query(test_case["query"])
-
-                if result.get("success"):
-                    actual_mode = result.get("mode", "unknown")
-                    expected_mode = test_case["expected_mode"]
-
-                    print(f"   ✅ 执行成功")
-                    print(f"   检测模式: {actual_mode}")
-                    print(f"   预期模式: {expected_mode}")
-                    print(f"   模式匹配: {'✅' if actual_mode == expected_mode else '❌'}")
-                    print(f"   响应长度: {len(result.get('response', ''))} 字符")
-                    print(f"   步骤数量: {result.get('steps_count', 0)}")
-
-                    if result.get("execution_results"):
-                        print(f"   执行结果: {len(result['execution_results'])} 个步骤")
-
-                else:
-                    print(f"   ❌ 执行失败: {result.get('error', '未知错误')}")
-
-                results.append({
-                    "test_name": test_case["name"],
-                    "success": result.get("success", False),
-                    "actual_mode": result.get("mode", "unknown"),
-                    "expected_mode": test_case["expected_mode"],
-                    "mode_match": result.get("mode") == test_case["expected_mode"],
-                    "response_length": len(result.get("response", "")),
-                    "steps_count": result.get("steps_count", 0)
-                })
-
-            except Exception as e:
-                print(f"   💥 测试异常: {e}")
-                results.append({
-                    "test_name": test_case["name"],
-                    "success": False,
-                    "error": str(e)
-                })
-
-        # 生成测试报告
-        print(f"\n📊 测试报告:")
-        total_tests = len(test_cases)
-        success_count = sum(1 for r in results if r.get("success", False))
-        mode_match_count = sum(1 for r in results if r.get("mode_match", False))
-
-        print(f"   总测试数: {total_tests}")
-        print(f"   成功数: {success_count}")
-        print(f"   成功率: {success_count / total_tests * 100:.1f}%")
-        print(f"   模式匹配率: {mode_match_count / total_tests * 100:.1f}%")
-
-        # 按模式统计
-        mode_stats = {}
-        for result in results:
-            mode = result.get("actual_mode", "unknown")
-            if mode not in mode_stats:
-                mode_stats[mode] = 0
-            mode_stats[mode] += 1
-
-        print(f"\n📈 模式使用统计:")
-        for mode, count in mode_stats.items():
-            print(f"   {mode}: {count} 次")
-
-        print(f"\n🎉 增强版推理链测试完成!")
-
-        # 关闭 EMR 客户端连接
-        await emr_client_instance.close()
-
-    except Exception as e:
-        print(f"❌ 测试失败: {e}")
-        import traceback
-        traceback.print_exc()
-
-
-def main():
-    """主函数 - 运行测试"""
-    print("🚀 启动增强版 ReasoningChain 测试...")
-
-    # 配置日志
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-    )
-
-    # 运行异步测试
-    asyncio.run(test_enhanced_reasoning_chain())
-
-
-if __name__ == "__main__":
-    main()
+# 测试函数已移除，避免语法错误

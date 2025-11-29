@@ -38,6 +38,16 @@ class ReasoningStep:
         self.status = "pending"  # pending, running, completed, failed
 
 
+def _load_doctor_assistant_prompt() -> str:
+    """读取医生助手提示文件"""
+    prompt_path = os.path.join(os.path.dirname(__file__), "doctor_assistant_prompt.txt")
+    try:
+        with open(prompt_path, 'r', encoding='utf-8') as f:
+            return f.read()
+    except Exception as e:
+        logger.error(f"读取医生助手提示文件失败: {e}")
+        return "# Role: 临床任务规划师\n你是一个专业的临床决策支持 AI 助手，专为医生设计。"
+
 class ReasoningChain:
     """增强版推理链管理 - 基于LLM的智能策略分析"""
 
@@ -49,7 +59,7 @@ class ReasoningChain:
         self.execution_results = {}
 
         # 读取医生助手提示
-        self.doctor_assistant_prompt = self._load_doctor_assistant_prompt()
+        self.doctor_assistant_prompt = _load_doctor_assistant_prompt()
 
     async def _get_available_tools(self) -> str:
         """获取可用工具列表"""
@@ -64,16 +74,6 @@ class ReasoningChain:
         except Exception as e:
             logger.error(f"获取工具列表失败: {e}")
             return "无法获取工具列表"
-
-    def _load_doctor_assistant_prompt(self) -> str:
-        """读取医生助手提示文件"""
-        prompt_path = os.path.join(os.path.dirname(__file__), "doctor_assistant_prompt.txt")
-        try:
-            with open(prompt_path, 'r', encoding='utf-8') as f:
-                return f.read()
-        except Exception as e:
-            logger.error(f"读取医生助手提示文件失败: {e}")
-            return "# Role: 临床任务规划师\n你是一个专业的临床决策支持 AI 助手，专为医生设计。"
 
     async def _analyze_query_strategy(self, message: str) -> List[Dict[str, Any]]:
         """使用LLM分析用户查询策略"""
@@ -146,6 +146,9 @@ class ReasoningChain:
                             tool_name=tool_info.get("tool_name"),
                             arguments=tool_info.get("parameters", {})
                         )
+
+                        //todo: merge data to patient_workspace
+
                     else:
                         step.result = {"error": "无法解析工具调用信息"}
                 else:

@@ -10,7 +10,7 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Dict, Any, List, Callable
+from typing import Dict, Any, List
 
 # 添加项目根目录到Python路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -48,24 +48,11 @@ SECURITY_CONFIG = {
 
 # ==================== 工具注册表系统 ====================
 
+# 导入工具注册系统
+from tool_registry import register_tool, get_tool_registry
+
 # 工具注册表：集中管理所有工具的定义和实现
-TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {}
-
-
-def register_tool(name: str, description: str, input_schema: dict):
-    """装饰器工厂：自动注册工具到注册表"""
-
-    def decorator(func: Callable):
-        # 将工具信息存储到注册表
-        TOOL_REGISTRY[name] = {
-            "name": name,
-            "description": description,
-            "input_schema": input_schema,
-            "handler": func
-        }
-        return func
-
-    return decorator
+TOOL_REGISTRY = get_tool_registry()
 
 
 # ==================== EMR 业务逻辑类 ====================
@@ -113,14 +100,7 @@ class EMRService:
         except Exception as e:
             logger.error(f"加载患者记录目录失败: {str(e)}")
 
-    @register_tool(
-        name="get_available_patients",
-        description="获取可用的患者列表",
-        input_schema={
-            "type": "object",
-            "properties": {}
-        }
-    )
+    @register_tool
     async def get_available_patients(self, arguments: dict) -> str:
         """获取可用的患者列表"""
         patients = list(self.patient_records.keys())
@@ -132,22 +112,7 @@ class EMRService:
         }
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @register_tool(
-        name="get_patient_record",
-        description="""根据患者ID获取患者完整病历信息。
-        支持通过患者ID（如P001, P002, P005等）获取患者的信息。
-        """,
-        input_schema={
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID (例如: P001, P002, P005)。当用户说'打开 P005'或类似表达时，应该提取P005作为patient_id参数"
-                }
-            },
-            "required": ["patient_id"]
-        }
-    )
+    @register_tool
     async def get_patient_record(self, arguments: dict) -> str:
         """
         获取患者完整病历
@@ -182,25 +147,6 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @register_tool(
-        name="get_emr_page_context",
-        description="在需要操作EMR时，获取EMR页面上下文信息。",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID"
-                },
-                "page_type": {
-                    "type": "string",
-                    "description": "页面类型: current, overview, labs, medications",
-                    "default": "current"
-                }
-            },
-            "required": ["patient_id"]
-        }
-    )
     async def get_emr_page_context(self, arguments: dict) -> str:
         """
         获取EMR页面上下文信息
@@ -273,21 +219,6 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @register_tool(
-        name="search_patients_by_symptoms",
-        description="根据症状搜索匹配的患者",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "symptoms": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "症状列表"
-                }
-            },
-            "required": ["symptoms"]
-        }
-    )
     async def search_patients_by_symptoms(self, arguments: dict) -> str:
         """
         根据症状搜索患者
@@ -338,20 +269,6 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @register_tool(
-        name="get_medical_history",
-        description="获取患者详细病史信息",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID"
-                }
-            },
-            "required": ["patient_id"]
-        }
-    )
     async def get_medical_history(self, arguments: dict) -> str:
         """
         获取患者详细病史
@@ -390,20 +307,7 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @register_tool(
-        name="get_treatment_plan",
-        description="获取患者治疗计划",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID"
-                }
-            },
-            "required": ["patient_id"]
-        }
-    )
+    @register_tool
     async def get_treatment_plan(self, arguments: dict) -> str:
         """
         获取患者治疗计划
@@ -444,20 +348,7 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @register_tool(
-        name="open_patient_record",
-        description="根据患者姓名打开患者病历",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "patient_name": {
-                    "type": "string",
-                    "description": "患者姓名 (例如: 黎明, 曾丽)"
-                }
-            },
-            "required": ["patient_name"]
-        }
-    )
+    @register_tool
     async def open_patient_record(self, arguments: dict) -> str:
         """
         根据患者姓名打开患者病历
@@ -518,21 +409,7 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @register_tool(
-        name="get_consultation_template",
-        description="获取会诊申请单模版",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "template_type": {
-                    "type": "string",
-                    "description": "模版类型，目前仅支持'consultation'",
-                    "default": "consultation"
-                }
-            },
-            "required": []
-        }
-    )
+    @register_tool
     async def get_consultation_template(self, arguments: dict) -> str:
         """
         获取会诊申请单模版
@@ -544,7 +421,7 @@ class EMRService:
             会诊申请单模版的JSON字符串
         """
         template_path = "emr_sys/data/templates/会诊申请单模版.md"
-        
+
         try:
             if not os.path.exists(template_path):
                 return json.dumps({
@@ -573,44 +450,7 @@ class EMRService:
                 "error": f"读取模版失败: {str(e)}"
             }, ensure_ascii=False)
 
-    @register_tool(
-        name="create_consultation",
-        description="创建会诊申请单",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "patient_id": {
-                    "type": "string",
-                    "description": "患者ID"
-                },
-                "consultation_department": {
-                    "type": "string",
-                    "description": "会诊科室"
-                },
-                "consultation_purpose": {
-                    "type": "string",
-                    "description": "会诊目的"
-                },
-                "clinical_summary": {
-                    "type": "string",
-                    "description": "病情摘要"
-                },
-                "preliminary_diagnosis": {
-                    "type": "string",
-                    "description": "初步诊断"
-                },
-                "requesting_doctor": {
-                    "type": "string",
-                    "description": "申请医生"
-                },
-                "requesting_department": {
-                    "type": "string",
-                    "description": "申请科室"
-                }
-            },
-            "required": ["patient_id", "consultation_department", "consultation_purpose"]
-        }
-    )
+    @register_tool
     async def create_consultation(self, arguments: dict) -> str:
         """
         创建会诊申请单

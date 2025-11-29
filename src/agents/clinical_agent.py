@@ -68,6 +68,40 @@ class ClinicalAgent:
             logger.error(f"❌ 初始化 DeepSeek 客户端失败: {e}")
             raise
 
+    def _extract_patient_id_from_message(self, message: str) -> Optional[str]:
+        """
+        从消息中提取患者ID
+        
+        Args:
+            message: 用户输入的消息
+            
+        Returns:
+            提取到的患者ID，如果没有则返回None
+        """
+        import re
+        
+        # 匹配患者ID模式，如 P001, P002, P005 等
+        patient_id_pattern = r'\bP\d{3}\b'
+        matches = re.findall(patient_id_pattern, message.upper())
+        
+        if matches:
+            return matches[0]
+        
+        # 如果没有找到标准格式的患者ID，尝试匹配"打开患者"等关键词
+        open_keywords = ['打开', 'open', '查看', '查看患者']
+        for keyword in open_keywords:
+            if keyword in message.lower():
+                # 尝试提取患者ID或姓名
+                parts = message.lower().split(keyword)
+                if len(parts) > 1:
+                    patient_ref = parts[1].strip()
+                    # 如果包含P开头的ID，提取它
+                    patient_id_match = re.search(r'\bP\d{3}\b', patient_ref.upper())
+                    if patient_id_match:
+                        return patient_id_match.group()
+        
+        return None
+
     def _get_patient_context_for_llm(self) -> str:
         """获取当前患者的上下文信息用于LLM"""
         return self.patient_workspace.get_patient_context_for_llm()
@@ -140,7 +174,6 @@ class ClinicalAgent:
                 "error": f"临床对话处理失败: {e}",
                 "timestamp": self._get_timestamp()
             }
-
 
     def _get_timestamp(self) -> str:
         """获取时间戳"""

@@ -571,6 +571,104 @@ class EMRService:
                 "error": f"读取模版失败: {str(e)}"
             }, ensure_ascii=False)
 
+    @register_tool(
+        name="create_consultation",
+        description="创建会诊申请单",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "patient_id": {
+                    "type": "string",
+                    "description": "患者ID"
+                },
+                "consultation_department": {
+                    "type": "string",
+                    "description": "会诊科室"
+                },
+                "consultation_purpose": {
+                    "type": "string",
+                    "description": "会诊目的"
+                },
+                "clinical_summary": {
+                    "type": "string",
+                    "description": "病情摘要"
+                },
+                "preliminary_diagnosis": {
+                    "type": "string",
+                    "description": "初步诊断"
+                },
+                "requesting_doctor": {
+                    "type": "string",
+                    "description": "申请医生"
+                },
+                "requesting_department": {
+                    "type": "string",
+                    "description": "申请科室"
+                }
+            },
+            "required": ["patient_id", "consultation_department", "consultation_purpose"]
+        }
+    )
+    async def create_consultation(self, arguments: dict) -> str:
+        """
+        创建会诊申请单
+        
+        Args:
+            arguments: 包含会诊申请单信息的字典
+            
+        Returns:
+            会诊申请单创建结果的JSON字符串
+        """
+        try:
+            patient_id = arguments.get("patient_id")
+            consultation_department = arguments.get("consultation_department")
+            consultation_purpose = arguments.get("consultation_purpose")
+            clinical_summary = arguments.get("clinical_summary", "")
+            preliminary_diagnosis = arguments.get("preliminary_diagnosis", "")
+            requesting_doctor = arguments.get("requesting_doctor", "系统医生")
+            requesting_department = arguments.get("requesting_department", "系统科室")
+
+            # 验证患者存在
+            if patient_id not in self.patient_records:
+                return json.dumps({
+                    "success": False,
+                    "error": f"未找到患者记录: {patient_id}",
+                    "available_patients": list(self.patient_records.keys())
+                }, ensure_ascii=False)
+
+            # 创建会诊申请单
+            consultation_data = {
+                "consultation_id": f"CONS-{datetime.now().strftime('%Y%m%d%H%M%S')}",
+                "patient_id": patient_id,
+                "patient_name": self.patient_records[patient_id].get("name", "未知"),
+                "consultation_department": consultation_department,
+                "consultation_purpose": consultation_purpose,
+                "clinical_summary": clinical_summary,
+                "preliminary_diagnosis": preliminary_diagnosis,
+                "requesting_doctor": requesting_doctor,
+                "requesting_department": requesting_department,
+                "request_time": datetime.now().isoformat(),
+                "status": "pending",
+                "priority": "normal"
+            }
+
+            result = {
+                "success": True,
+                "consultation": consultation_data,
+                "message": f"成功为患者 {self.patient_records[patient_id].get('name', '未知')} 创建会诊申请单",
+                "consultation_id": consultation_data["consultation_id"],
+                "timestamp": datetime.now().isoformat()
+            }
+
+            return json.dumps(result, ensure_ascii=False, indent=2)
+
+        except Exception as e:
+            logger.error(f"创建会诊申请单失败: {str(e)}")
+            return json.dumps({
+                "success": False,
+                "error": f"创建会诊申请单失败: {str(e)}"
+            }, ensure_ascii=False)
+
     def _get_active_alerts(self, patient_record: Dict) -> List[str]:
         """获取活跃警报"""
         alerts = []

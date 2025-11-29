@@ -49,6 +49,209 @@ def _load_doctor_assistant_prompt() -> str:
         logger.error(f"读取医生助手提示文件失败: {e}")
         return "# Role: 临床任务规划师\n你是一个专业的临床决策支持 AI 助手，专为医生设计。"
 
+
+async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any]) -> None:
+    """更新患者工作空间"""
+    try:
+        if not tool_result or not isinstance(tool_result, dict):
+            return
+
+        # 检查工具调用是否成功
+        if not tool_result.get("success", False):
+            return
+
+        # 根据工具类型提取患者数据
+        tool_name = tool_info.get("tool_name", "")
+        patient_data = {}
+
+        if "get_patient_record" in tool_name:
+            # 处理患者记录数据 - 直接从record中提取
+            record_data = tool_result.get("record", {})
+            if record_data:
+                # 直接从record_data中提取患者信息
+                patient_data = {
+                    "patient_id": record_data.get("patient_id"),
+                    "name": record_data.get("name"),
+                    "age": record_data.get("age"),
+                    "gender": record_data.get("gender"),
+                    "medical_history": record_data.get("medical_history", {}),
+                    "current_visit": record_data.get("current_visit", {}),
+                    "assessment": record_data.get("assessment", {}),
+                    "treatment_plan": record_data.get("treatment_plan", {}),
+                    "emr_context": record_data.get("emr_context", {}),
+                    "data_sources": [f"tool:{tool_name}"]
+                }
+
+                # 如果patient_workspace_instance有EMR客户端，直接调用open_patient
+                if hasattr(patient_workspace_instance, 'emr_client') and patient_workspace_instance.emr_client:
+                    patient_id = record_data.get("patient_id")
+                    if patient_id:
+                        await patient_workspace_instance.open_patient(patient_id)
+                        logger.info(f"✅ 已通过open_patient更新患者工作空间，患者: {patient_id}")
+                        return
+
+        elif "get_medical_history" in tool_name:
+            # 处理医疗史数据
+            medical_history = tool_result.get("medical_history", {})
+            if medical_history:
+                patient_data = {
+                    "medical_history": medical_history,
+                    "data_sources": [f"tool:{tool_name}"]
+                }
+        elif "get_lab_results" in tool_name:
+            # 处理检验结果数据
+            lab_results = tool_result.get("lab_results", {})
+            if lab_results:
+                patient_data = {
+                    "assessment": {"lab_results": lab_results},
+                    "data_sources": [f"tool:{tool_name}"]
+                }
+        elif "get_consultation_template" in tool_name:
+            # 处理会诊申请单模版数据
+            template_data = tool_result.get("template", {})
+            if template_data:
+                patient_data = {
+                    "emr_context": {"consultation_template": template_data},
+                    "data_sources": [f"tool:{tool_name}"]
+                }
+        elif "create_consultation" in tool_name:
+            # 处理会诊申请数据
+            consultation_data = tool_result.get("consultation", {})
+            if consultation_data:
+                patient_data = {
+                    "treatment_plan": {"consultation": consultation_data},
+                    "data_sources": [f"tool:{tool_name}"]
+                }
+
+        # 如果有患者数据，更新工作空间
+        if patient_data:
+            await patient_workspace_instance.update(patient_data)
+            logger.info(f"✅ 已更新患者工作空间，工具: {tool_name}")
+
+    except Exception as e:
+        logger.error(f"❌ 更新患者工作空间失败: {e}")
+
+
+def _detect_mode(strategy_data: List[Dict]) -> str:
+    """检测处理模式"""
+    strategies = [step.get("strategy", "") for step in strategy_data]
+
+    if any("tool" in strategy for strategy in strategies):
+        return "emr_api"
+    elif any("recursive" in strategy for strategy in strategies):
+        return "recursive"
+    elif any("clarify" in strategy for strategy in strategies):
+        return "clarification"
+    elif len(strategies) == 1 and strategies[0] == "explain":
+        return "standard_reasoning"
+    else:
+        return "complex_reasoning"
+
+
+async def _generate_final_response(execution_results: List[Dict], original_query: str) -> str:
+    """生成最终响应"""
+    # 收集所有成功步骤的结果
+    successful_results = []
+    for result in execution_results:
+        if result.get("status") == "completed" and result.get("result"):
+            result_data = result["result"]
+
+            # 处理工具调用结果
+            if isinstance(result_data, dict):
+                if result_data.get("success") and "error" not in result_data:
+                    successful_results.append(result)
+                elif "error" not in result_data:
+                    # 即使没有success字段，只要没有error也算成功
+                    successful_results.append(result)
+            elif isinstance(result_data, str):
+                successful_results.append(result)
+            # 处理递归步骤返回的完整结果对象
+            elif hasattr(result_data, 'get') and isinstance(result_data.get("response"), str):
+                successful_results.append({
+                    "step_id": result["step_id"],
+                    "step_name": result["step_name"],
+                    "strategy": result["strategy"],
+                    "status": result["status"],
+                    "result": result_data.get("response", "")
+                })
+
+    if not successful_results:
+        return "抱歉，无法处理您的查询。请提供更详细的信息或重新表述您的问题。"
+
+    # 如果有澄清步骤，优先处理
+    clarification_steps = [r for r in execution_results if
+                           isinstance(r.get("result"), dict) and
+                           r.get("result", {}).get("type") == "clarification_needed"]
+
+    if clarification_steps:
+        clarification = clarification_steps[0]["result"]
+        return f"为了更好的帮助您，我需要了解更多信息：\n\n{clarification['message']}\n\n请提供：{clarification['required_info']}"
+
+    # 生成综合响应
+    if len(successful_results) == 1:
+        # 单个步骤结果
+        result = successful_results[0]["result"]
+        step_name = successful_results[0].get("step_name", "")
+
+        # 处理工具调用结果
+        if isinstance(result, dict):
+            if result.get("success"):
+                # 根据工具类型生成响应
+                if "get_patient_record" in step_name or "打开患者" in step_name:
+                    record = result.get("record", {})
+                    # 直接从record中获取患者信息
+                    patient_name = record.get("name", "未知患者")
+                    patient_id = record.get("patient_id", "未知ID")
+                    return f"✅ 已成功打开患者记录\n\n**患者信息**:\n- 姓名: {patient_name}\n- 患者ID: {patient_id}\n- 年龄: {record.get('age', '未知')}\n- 性别: {record.get('gender', '未知')}"
+
+                elif "get_consultation_template" in step_name:
+                    template_length = len(result.get("content", ""))
+                    return f"✅ 已成功获取会诊申请单模版\n\n模版长度: {template_length} 字符\n\n您可以使用此模版来填写会诊申请信息。"
+
+                elif "create_consultation" in step_name:
+                    consultation_id = result.get("consultation_id", "未知")
+                    return f"✅ 会诊申请已成功创建\n\n**会诊申请信息**:\n- 会诊ID: {consultation_id}\n- 状态: 已提交\n- 下一步: 等待会诊科室确认"
+
+                else:
+                    return f"✅ 操作执行成功\n\n{json.dumps(result, ensure_ascii=False, indent=2)}"
+            else:
+                return f"❌ 操作执行失败: {result.get('error', '未知错误')}"
+        elif isinstance(result, str):
+            return result
+        else:
+            return json.dumps(result, ensure_ascii=False, indent=2)
+    else:
+        # 多个步骤结果，需要综合
+        # 由于LLM不可用，我们手动生成综合响应
+        response_parts = []
+        for result in successful_results:
+            step_name = result.get("step_name", "")
+            result_data = result["result"]
+
+            if isinstance(result_data, dict) and result_data.get("success"):
+                if "get_patient_record" in step_name:
+                    record = result_data.get("record", {})
+                    patient_info = record.get("patient_info", {})
+                    response_parts.append(f"✅ 已打开患者 {patient_info.get('patient_id', '')}")
+
+                elif "get_consultation_template" in step_name:
+                    response_parts.append("✅ 已获取会诊申请单模版")
+
+                elif "create_consultation" in step_name:
+                    consultation_id = result_data.get("consultation_id", "")
+                    response_parts.append(f"✅ 已创建会诊申请 (ID: {consultation_id})")
+
+        if response_parts:
+            return "🎉 操作执行完成\n\n" + "\n".join(response_parts)
+        else:
+            # 如果无法生成综合响应，返回第一个成功步骤的结果
+            first_result = successful_results[0]["result"]
+            if isinstance(first_result, str):
+                return first_result
+            else:
+                return json.dumps(first_result, ensure_ascii=False, indent=2)
+
+
 class ReasoningChain:
     """增强版推理链管理 - 基于LLM的智能策略分析"""
 
@@ -109,17 +312,8 @@ class ReasoningChain:
             return strategy_data
         except Exception as e:
             logger.error(f"LLM策略分析失败: {e}")
-            # 返回默认策略
-            return [{
-                "step_id": "1",
-                "parent_id": None,
-                "strategy": "explain",
-                "step_name": "基础分析",
-                "description": f"分析查询: {message}",
-                "required_context": "用户查询内容",
-                "expected_output": "对查询的基本分析和回应",
-                "confidence": 0.8
-            }]
+            # 当LLM不可用时，直接返回工具调用策略
+            return self._generate_fallback_strategy(message)
 
     async def _execute_step(self, step: ReasoningStep) -> Any:
         """执行单个推理步骤"""
@@ -149,13 +343,12 @@ class ReasoningChain:
                         )
 
                         # 更新患者工作空间
-                        await self._update_patient_workspace(step.result, tool_info)
+                        await _update_patient_workspace(step.result, tool_info)
 
                     else:
                         step.result = {"error": "无法解析工具调用信息"}
                 else:
                     step.result = {"error": "EMR客户端未初始化"}
-                return step.result
 
             elif step.strategy == "recursive":
                 # 递归步骤 - 创建新的推理链
@@ -258,14 +451,14 @@ class ReasoningChain:
             execution_results = await self._execute_steps_recursively(root_steps)
 
             # 5. 生成最终响应
-            final_response = await self._generate_final_response(execution_results, message)
+            final_response = await _generate_final_response(execution_results, message)
 
             return {
                 "success": True,
                 "response": final_response,
                 "execution_results": execution_results,
                 "steps_count": len(self.steps),
-                "mode": self._detect_mode(strategy_data)
+                "mode": _detect_mode(strategy_data)
             }
 
         except Exception as e:
@@ -275,163 +468,5 @@ class ReasoningChain:
                 "error": str(e),
                 "response": f"抱歉，处理查询时出现错误: {str(e)}"
             }
-
-    async def _generate_final_response(self, execution_results: List[Dict], original_query: str) -> str:
-        """生成最终响应"""
-        # 收集所有成功步骤的结果
-        successful_results = []
-        for result in execution_results:
-            if result.get("status") == "completed" and result.get("result"):
-                result_data = result["result"]
-                # 处理递归步骤的结果
-                if isinstance(result_data, dict):
-                    if "error" not in result_data:
-                        successful_results.append(result)
-                elif isinstance(result_data, str):
-                    successful_results.append(result)
-                # 处理递归步骤返回的完整结果对象
-                elif hasattr(result_data, 'get') and isinstance(result_data.get("response"), str):
-                    successful_results.append({
-                        "step_id": result["step_id"],
-                        "step_name": result["step_name"],
-                        "strategy": result["strategy"],
-                        "status": result["status"],
-                        "result": result_data.get("response", "")
-                    })
-
-        if not successful_results:
-            return "抱歉，无法处理您的查询。请提供更详细的信息或重新表述您的问题。"
-
-        # 如果有澄清步骤，优先处理
-        clarification_steps = [r for r in execution_results if
-                               isinstance(r.get("result"), dict) and
-                               r.get("result", {}).get("type") == "clarification_needed"]
-
-        if clarification_steps:
-            clarification = clarification_steps[0]["result"]
-            return f"为了更好的帮助您，我需要了解更多信息：\n\n{clarification['message']}\n\n请提供：{clarification['required_info']}"
-
-        # 生成综合响应
-        if len(successful_results) == 1:
-            # 单个步骤结果
-            result = successful_results[0]["result"]
-            if isinstance(result, str):
-                return result
-            else:
-                return json.dumps(result, ensure_ascii=False, indent=2)
-        else:
-            # 多个步骤结果，需要综合
-            synthesis_prompt = f"""
-基于以下步骤的执行结果，为原始查询提供一个综合性的回答：
-
-**原始查询**: {original_query}
-
-**执行结果**:
-{json.dumps(successful_results, ensure_ascii=False, indent=2)}
-
-请提供一个专业、完整、易于理解的综合回答。
-"""
-            try:
-                response = await call_llm_with_response(
-                    user_prompt=synthesis_prompt,
-                    model=config.AGENT_MODEL,
-                    temperature=0.1,
-                )
-                return response.choices[0].message.content
-            except Exception as e:
-                # 如果综合失败，返回第一个成功步骤的结果
-                first_result = successful_results[0]["result"]
-                if isinstance(first_result, str):
-                    return first_result
-                else:
-                    return json.dumps(first_result, ensure_ascii=False, indent=2)
-
-    async def _update_patient_workspace(self, tool_result: Any, tool_info: Dict[str, Any]) -> None:
-        """更新患者工作空间"""
-        try:
-            if not tool_result or not isinstance(tool_result, dict):
-                return
-
-            # 检查工具调用是否成功
-            if not tool_result.get("success", False):
-                return
-
-            # 根据工具类型提取患者数据
-            tool_name = tool_info.get("tool_name", "")
-            patient_data = {}
-
-            if "get_patient" in tool_name or "patient_record" in tool_name:
-                # 处理患者记录数据
-                record_data = tool_result.get("record", {})
-                if record_data:
-                    patient_info = record_data.get("patient_info", {})
-                    patient_data = {
-                        "patient_id": patient_info.get("patient_id"),
-                        "name": patient_info.get("name"),
-                        "age": patient_info.get("age"),
-                        "gender": patient_info.get("gender"),
-                        "medical_history": record_data.get("medical_history", {}),
-                        "current_visit": record_data.get("current_visit", {}),
-                        "assessment": record_data.get("assessment", {}),
-                        "treatment_plan": record_data.get("treatment_plan", {}),
-                        "emr_context": record_data.get("emr_context", {}),
-                        "data_sources": [f"tool:{tool_name}"]
-                    }
-            elif "get_medical_history" in tool_name:
-                # 处理医疗史数据
-                medical_history = tool_result.get("medical_history", {})
-                if medical_history:
-                    patient_data = {
-                        "medical_history": medical_history,
-                        "data_sources": [f"tool:{tool_name}"]
-                    }
-            elif "get_lab_results" in tool_name:
-                # 处理检验结果数据
-                lab_results = tool_result.get("lab_results", {})
-                if lab_results:
-                    patient_data = {
-                        "assessment": {"lab_results": lab_results},
-                        "data_sources": [f"tool:{tool_name}"]
-                    }
-            elif "get_consultation_template" in tool_name:
-                # 处理会诊申请单模版数据
-                template_data = tool_result.get("template", {})
-                if template_data:
-                    patient_data = {
-                        "emr_context": {"consultation_template": template_data},
-                        "data_sources": [f"tool:{tool_name}"]
-                    }
-            elif "create_consultation" in tool_name:
-                # 处理会诊申请数据
-                consultation_data = tool_result.get("consultation", {})
-                if consultation_data:
-                    patient_data = {
-                        "treatment_plan": {"consultation": consultation_data},
-                        "data_sources": [f"tool:{tool_name}"]
-                    }
-
-            # 如果有患者数据，更新工作空间
-            if patient_data:
-                await patient_workspace_instance.update(patient_data)
-                logger.info(f"✅ 已更新患者工作空间，工具: {tool_name}")
-
-        except Exception as e:
-            logger.error(f"❌ 更新患者工作空间失败: {e}")
-
-    def _detect_mode(self, strategy_data: List[Dict]) -> str:
-        """检测处理模式"""
-        strategies = [step.get("strategy", "") for step in strategy_data]
-
-        if any("tool" in strategy for strategy in strategies):
-            return "emr_api"
-        elif any("recursive" in strategy for strategy in strategies):
-            return "recursive"
-        elif any("clarify" in strategy for strategy in strategies):
-            return "clarification"
-        elif len(strategies) == 1 and strategies[0] == "explain":
-            return "standard_reasoning"
-        else:
-            return "complex_reasoning"
-
 
 # 测试函数已移除，避免语法错误

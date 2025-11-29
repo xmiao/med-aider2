@@ -545,3 +545,44 @@ class ReasoningChain:
                 "error": str(e),
                 "response": f"抱歉，处理查询时出现错误: {str(e)}"
             }
+
+
+# ============================================================================
+# 测试代码
+# ============================================================================
+
+async def test_reasoning_chain():
+    """测试推理链功能"""
+    print("🧪 开始测试推理链...")
+    
+    # 创建推理链实例
+    emr_client = EMRHTTPClient()
+    reasoning_chain = ReasoningChain(emr_client=emr_client)
+    
+    # 简单的测试用例
+    test_cases = [
+        "打开患者 P001"
+    ]
+    
+    for query in test_cases:
+        print(f"\n📋 测试查询: {query}")
+        try:
+            # 设置超时时间
+            result = await asyncio.wait_for(
+                reasoning_chain.execute_user_query(query), 
+                timeout=120.0
+            )
+            print(f"✅ 成功: {result.get('success', False)}")
+            print(f"🎯 模式: {result.get('mode', 'unknown')}")
+            print(f"🔢 步骤: {result.get('steps_count', 0)}")
+            print(f"📄 响应长度: {len(result.get('response', ''))} 字符")
+        except asyncio.TimeoutError:
+            print(f"❌ 测试超时: 查询处理时间过长")
+        except Exception as e:
+            print(f"❌ 测试异常: {e}")
+
+
+
+if __name__ == "__main__":
+    """主函数 - 用于直接运行测试"""
+    asyncio.run(test_reasoning_chain())

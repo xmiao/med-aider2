@@ -53,76 +53,8 @@ def _load_doctor_assistant_prompt() -> str:
 async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any]) -> None:
     """更新患者工作空间"""
     try:
-        if not tool_result or not isinstance(tool_result, dict):
-            return
-
-        # 检查工具调用是否成功
-        if not tool_result.get("success", False):
-            return
-
-        # 根据工具类型提取患者数据
-        tool_name = tool_info.get("tool_name", "")
-        patient_data = {}
-
-        if "get_patient_record" in tool_name:
-            # 处理患者记录数据 - 直接从record中提取
-            record_data = tool_result.get("record", {})
-            if record_data:
-                # 直接从record_data中提取患者信息
-                patient_data = {
-                    "patient_id": record_data.get("patient_id"),
-                    "name": record_data.get("name"),
-                    "age": record_data.get("age"),
-                    "gender": record_data.get("gender"),
-                    "medical_history": record_data.get("medical_history", {}),
-                    "current_visit": record_data.get("current_visit", {}),
-                    "assessment": record_data.get("assessment", {}),
-                    "treatment_plan": record_data.get("treatment_plan", {}),
-                    "emr_context": record_data.get("emr_context", {}),
-                    "data_sources": [f"tool:{tool_name}"]
-                }
-
-                # 如果patient_workspace_instance有EMR客户端，直接调用open_patient
-                if hasattr(patient_workspace_instance, 'emr_client') and patient_workspace_instance.emr_client:
-                    patient_id = record_data.get("patient_id")
-                    if patient_id:
-                        await patient_workspace_instance.open_patient(patient_id)
-                        logger.info(f"✅ 已通过open_patient更新患者工作空间，患者: {patient_id}")
-                        return
-
-        elif "get_medical_history" in tool_name:
-            # 处理医疗史数据
-            medical_history = tool_result.get("medical_history", {})
-            if medical_history:
-                patient_data = {
-                    "medical_history": medical_history,
-                    "data_sources": [f"tool:{tool_name}"]
-                }
-        elif "get_lab_results" in tool_name:
-            # 处理检验结果数据
-            lab_results = tool_result.get("lab_results", {})
-            if lab_results:
-                patient_data = {
-                    "assessment": {"lab_results": lab_results},
-                    "data_sources": [f"tool:{tool_name}"]
-                }
-        elif "get_consultation_template" in tool_name:
-            # 处理会诊申请单模版数据
-            template_data = tool_result.get("template", {})
-            if template_data:
-                patient_data = {
-                    "emr_context": {"consultation_template": template_data},
-                    "data_sources": [f"tool:{tool_name}"]
-                }
-        elif "create_consultation" in tool_name:
-            # 处理会诊申请数据
-            consultation_data = tool_result.get("consultation", {})
-            if consultation_data:
-                patient_data = {
-                    "treatment_plan": {"consultation": consultation_data},
-                    "data_sources": [f"tool:{tool_name}"]
-                }
-
+        // todo: llm 返回的患者数据直接更新patient data。 不要再次解析。
+        // 检查提示词，保证已将输出合适的数据。
         # 如果有患者数据，更新工作空间
         if patient_data:
             await patient_workspace_instance.update(patient_data)
@@ -284,7 +216,7 @@ class ReasoningChain:
                     "step_name": "获取患者记录",
                     "description": f"获取患者 {patient_id} 的基本信息",
                     "tool_info": {
-                        "tool_name": "get_patient_record",
+                        "tool_name": "get_patient_record_by_id",
                         "parameters": {"patient_id": patient_id}
                     },
                     "required_context": None,

@@ -144,13 +144,9 @@ async def call_llm(user_prompt: str, system_prompt: str = None, model: str = "de
         print(f"❌ {error_msg}")
         print("🔄 切换到回退模式...")
         
-        # 使用回退LLM
-        try:
-            from src.agents.fallback_llm import call_fallback_llm
-            fallback_response = await call_fallback_llm(user_prompt, system_prompt)
-            return f"⚠️ **系统提示**: 由于技术原因，当前使用回退模式提供基础医疗建议。\n\n{fallback_response}"
-        except Exception as fallback_error:
-            return f"系统暂时无法提供服务，请稍后重试。错误详情: {str(e)}"
+        # 使用简单的回退响应
+        return f"⚠️ **系统提示**: 由于技术原因，当前使用基础模式提供服务。\n\n对于临床查询，请直接使用EMR系统工具获取患者信息。"
+
 
 
 async def call_llm_with_response(user_prompt: str, system_prompt: str = None, model: str = "deepseek-chat",

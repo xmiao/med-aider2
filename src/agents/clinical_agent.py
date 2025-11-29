@@ -224,7 +224,7 @@ async def test_enhanced_clinical_agent():
         test_cases = [
             # {
             #     "name": "简单命令 - 查看患者信息",
-            #     "query": "打开曾丽，最近的血常规",
+            #     "query": "打开黎明，最近的血常规",
             #     "expected_mode": "data_retrieval"
             # },
             # {

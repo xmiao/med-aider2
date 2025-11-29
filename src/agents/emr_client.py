@@ -70,24 +70,6 @@ class EMRHTTPClient:
                 return result
         return result
 
-    async def get_patient_record(self, patient_id: str) -> Dict[str, Any]:
-        """获取患者记录"""
-        return await self.call_tool("get_patient_record", {"patient_id": patient_id})
-
-    async def get_emr_context(self, patient_id: str, page_type: str = "overview") -> Dict[str, Any]:
-        """获取EMR上下文"""
-        return await self.call_tool("get_emr_page_context", {
-            "patient_id": patient_id,
-            "page_type": page_type
-        })
-
-    async def get_available_patients(self) -> List[str]:
-        """获取可用患者列表"""
-        result = await self.call_tool("get_available_patients", {})
-        if result.get("success"):
-            return result.get("available_patients", [])
-        return []
-
     async def close(self):
         """关闭连接"""
         if self.session and not self.session.closed:

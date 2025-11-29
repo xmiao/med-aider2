@@ -128,9 +128,9 @@ class EMRService:
         return json.dumps(result, ensure_ascii=False, indent=2)
 
     @register_tool
-    async def get_patient_record(self, arguments: dict) -> str:
+    async def get_patient_record_by_id(self, arguments: dict) -> str:
         """
-        根据患者ID获取患者完整病历信息
+        根据患者ID获取患者完整病历信息。
 
         此工具用于通过患者ID（如P001, P002, P005等）获取患者的完整病历信息。
         当用户说'打开 P005'或类似表达时，应该提取P005作为patient_id参数。
@@ -396,16 +396,16 @@ class EMRService:
         return json.dumps(result, ensure_ascii=False, indent=2)
 
     @register_tool
-    async def open_patient_record(self, arguments: dict) -> str:
+    async def get_patient_record_by_name(self, arguments: dict) -> str:
         """
         根据患者姓名打开患者病历
         
-        此工具用于通过患者姓名（如"黎明"、"曾丽"等）查找并打开对应的患者病历。
+        此工具用于通过患者姓名（如"黎明"等）查找并打开对应的患者病历。
         支持模糊匹配，返回匹配的患者列表和完整的病历信息。
 
         Args:
             arguments: 参数字典，必须包含：
-                - patient_name (str): 患者姓名，例如 "黎明", "曾丽"
+                - patient_name (str): 患者姓名，例如 "黎明"
             
         Returns:
             JSON字符串，包含：

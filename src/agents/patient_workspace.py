@@ -66,7 +66,6 @@ class PatientWorkspace:
         更新患者工作空间
         
         Args:
-            patient_id: 患者ID
             data: 更新数据
             
         Returns:
@@ -166,6 +165,7 @@ async def test_patient_workspace():
     # 测试更新功能
     print("\n2. 测试更新功能:")
     update_data = {
+        "patient_id": "P001",
         "name": "张三",
         "age": 45,
         "gender": "男",
@@ -178,7 +178,7 @@ async def test_patient_workspace():
             "就诊时间": "2025-11-29"
         }
     }
-    result = await workspace.update("P001", update_data)
+    result = await workspace.update(update_data)
     print(f"更新结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
 
     # 测试显示功能
@@ -194,10 +194,12 @@ async def test_patient_workspace():
     # 测试数据更新功能
     print("\n5. 测试数据更新功能:")
     new_assessment = {
-        "初步诊断": "冠心病可能",
-        "建议检查": ["心电图", "心脏彩超", "血脂检查"]
+        "assessment": {
+            "初步诊断": "冠心病可能",
+            "建议检查": ["心电图", "心脏彩超", "血脂检查"]
+        }
     }
-    result = await workspace.update("assessment", new_assessment)
+    result = await workspace.update(new_assessment)
     print(f"数据更新结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
 
     # 再次显示更新后的数据
@@ -210,4 +212,4 @@ async def test_patient_workspace():
 
 if __name__ == "__main__":
     import asyncio
-
+    asyncio.run(test_patient_workspace())

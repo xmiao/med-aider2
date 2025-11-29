@@ -102,7 +102,22 @@ class EMRService:
 
     @register_tool
     async def get_available_patients(self, arguments: dict) -> str:
-        """获取可用的患者列表"""
+        """
+        获取系统中所有可用的患者列表
+
+        此工具用于查询当前EMR系统中所有已注册的患者ID列表。
+        返回包含患者ID的完整列表，可用于后续的患者记录查询操作。
+
+        Args:
+            arguments: 参数字典，此工具不需要特定参数
+
+        Returns:
+            JSON字符串，包含：
+            - success: 操作是否成功
+            - available_patients: 患者ID列表 (如: ["P001", "P002", "P005"])
+            - total_patients: 患者总数
+            - timestamp: 查询时间戳
+        """
         patients = list(self.patient_records.keys())
         result = {
             "success": True,
@@ -115,14 +130,30 @@ class EMRService:
     @register_tool
     async def get_patient_record(self, arguments: dict) -> str:
         """
-        获取患者完整病历
+        根据患者ID获取患者完整病历信息
+
+        此工具用于通过患者ID（如P001, P002, P005等）获取患者的完整病历信息。
+        当用户说'打开 P005'或类似表达时，应该提取P005作为patient_id参数。
+        返回包含患者基本信息、当前就诊情况、病史、评估和治疗计划的完整记录。
         
         Args:
-            arguments: 包含patient_id参数的字典
+            arguments: 参数字典，必须包含：
+                - patient_id (str): 患者ID，例如 "P001", "P002", "P005"
             
         Returns:
-            患者病历数据的JSON字符串
+            JSON字符串，包含：
+            - success: 操作是否成功
+            - patient_id: 患者ID
+            - record: 完整的患者病历数据，包括：
+                - 基本信息 (姓名、年龄、性别)
+                - 当前就诊情况 (主诉、症状、生命体征、实验室结果)
+                - 病史 (慢性疾病、过敏史、手术史、用药史)
+                - 评估 (初步诊断、鉴别诊断)
+                - 治疗计划 (药物、检查、手术)
+            - timestamp: 查询时间戳
+            - source: 数据来源
         """
+
         patient_id = arguments.get("patient_id")
         if not patient_id:
             return json.dumps({
@@ -147,6 +178,7 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
+    @register_tool
     async def get_emr_page_context(self, arguments: dict) -> str:
         """
         获取EMR页面上下文信息
@@ -219,6 +251,7 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
+    @register_tool
     async def search_patients_by_symptoms(self, arguments: dict) -> str:
         """
         根据症状搜索患者
@@ -269,6 +302,7 @@ class EMRService:
 
         return json.dumps(result, ensure_ascii=False, indent=2)
 
+    @register_tool
     async def get_medical_history(self, arguments: dict) -> str:
         """
         获取患者详细病史
@@ -310,13 +344,26 @@ class EMRService:
     @register_tool
     async def get_treatment_plan(self, arguments: dict) -> str:
         """
-        获取患者治疗计划
+        获取患者当前的治疗计划和评估信息
+
+        此工具用于查询指定患者的治疗计划、医疗评估和依从性风险评估。
+        返回包含药物治疗方案、检查计划、手术安排以及治疗依从性风险分析。
         
         Args:
-            arguments: 包含patient_id参数的字典
+            arguments: 参数字典，必须包含：
+                - patient_id (str): 患者ID，例如 "P001", "P002", "P005"
             
         Returns:
-            治疗计划信息的JSON字符串
+            JSON字符串，包含：
+            - success: 操作是否成功
+            - patient_id: 患者ID
+            - treatment_plan: 治疗计划详情，包括：
+                - medications: 药物列表
+                - procedures: 检查/手术安排
+                - follow_up: 随访计划
+            - assessment: 医疗评估信息
+            - compliance_risk: 依从性风险评估 (低风险/中等风险/高风险)
+            - timestamp: 查询时间戳
         """
         patient_id = arguments.get("patient_id")
         if not patient_id:
@@ -353,11 +400,21 @@ class EMRService:
         """
         根据患者姓名打开患者病历
         
+        此工具用于通过患者姓名（如"黎明"、"曾丽"等）查找并打开对应的患者病历。
+        支持模糊匹配，返回匹配的患者列表和完整的病历信息。
+
         Args:
-            arguments: 包含patient_name参数的字典
+            arguments: 参数字典，必须包含：
+                - patient_name (str): 患者姓名，例如 "黎明", "曾丽"
             
         Returns:
-            患者病历数据的JSON字符串
+            JSON字符串，包含：
+            - success: 操作是否成功
+            - patient_name: 查询的患者姓名
+            - matched_patients: 匹配的患者列表
+            - patient_record: 完整的患者病历数据
+            - message: 操作结果消息
+            - timestamp: 查询时间戳
         """
         patient_name = arguments.get("patient_name")
         if not patient_name:
@@ -414,12 +471,23 @@ class EMRService:
         """
         获取会诊申请单模版
         
+        此工具用于获取标准的会诊申请单模版，用于创建新的会诊申请。
+        返回包含会诊申请单格式和字段说明的模版内容。
+
         Args:
-            arguments: 可包含template_type参数的字典
+            arguments: 参数字典，可选包含：
+                - template_type (str): 模版类型，目前仅支持'consultation'
             
         Returns:
-            会诊申请单模版的JSON字符串
+            JSON字符串，包含：
+            - success: 操作是否成功
+            - template_type: 模版类型
+            - template_name: 模版名称
+            - content: 模版内容
+            - message: 操作结果消息
+            - timestamp: 查询时间戳
         """
+
         template_path = "emr_sys/data/templates/会诊申请单模版.md"
 
         try:
@@ -455,12 +523,29 @@ class EMRService:
         """
         创建会诊申请单
         
+        此工具用于为指定患者创建会诊申请单，需要提供患者ID、会诊科室、会诊目的等必要信息。
+        返回包含会诊申请单详细信息的创建结果。
+        
         Args:
-            arguments: 包含会诊申请单信息的字典
+            arguments: 参数字典，必须包含：
+                - patient_id (str): 患者ID
+                - consultation_department (str): 会诊科室
+                - consultation_purpose (str): 会诊目的
+            可选包含：
+                - clinical_summary (str): 病情摘要
+                - preliminary_diagnosis (str): 初步诊断
+                - requesting_doctor (str): 申请医生
+                - requesting_department (str): 申请科室
             
         Returns:
-            会诊申请单创建结果的JSON字符串
+            JSON字符串，包含：
+            - success: 操作是否成功
+            - consultation: 会诊申请单详细信息
+            - message: 操作结果消息
+            - consultation_id: 会诊申请单ID
+            - timestamp: 创建时间戳
         """
+
         try:
             patient_id = arguments.get("patient_id")
             consultation_department = arguments.get("consultation_department")

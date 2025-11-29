@@ -79,6 +79,12 @@ class PatientWorkspace:
                 self.workspace_data.update(data)
                 self.workspace_data["last_updated"] = datetime.now().isoformat()
 
+                # 同时更新当前患者对象
+                if self.current_patient:
+                    for key, value in data.items():
+                        if hasattr(self.current_patient, key):
+                            setattr(self.current_patient, key, value)
+
             logger.info(f"✅ 成功更新患者的工作空间")
             
             return {
@@ -147,6 +153,10 @@ class PatientWorkspace:
             "timestamp": datetime.now().isoformat()
         }
 
+    def get_current_patient(self) -> Optional[PatientData]:
+        """获取当前患者数据"""
+        return self.current_patient
+
 # 全局患者工作空间实例
 patient_workspace_instance = PatientWorkspace()
 
@@ -212,4 +222,4 @@ async def test_patient_workspace():
 
 if __name__ == "__main__":
     import asyncio
-    asyncio.run(test_patient_workspace())
+

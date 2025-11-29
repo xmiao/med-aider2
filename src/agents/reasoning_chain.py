@@ -393,6 +393,14 @@ class ReasoningChain:
                         "assessment": {"lab_results": lab_results},
                         "data_sources": [f"tool:{tool_name}"]
                     }
+            elif "get_consultation_template" in tool_name:
+                # 处理会诊申请单模版数据
+                template_data = tool_result.get("template", {})
+                if template_data:
+                    patient_data = {
+                        "emr_context": {"consultation_template": template_data},
+                        "data_sources": [f"tool:{tool_name}"]
+                    }
             elif "create_consultation" in tool_name:
                 # 处理会诊申请数据
                 consultation_data = tool_result.get("consultation", {})

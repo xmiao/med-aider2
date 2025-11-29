@@ -265,6 +265,83 @@ class ReasoningChain:
         # 读取医生助手提示
         self.doctor_assistant_prompt = _load_doctor_assistant_prompt()
 
+    def _generate_fallback_strategy(self, message: str) -> List[Dict[str, Any]]:
+        """生成回退策略 - 当LLM不可用时使用"""
+        logger.info(f"🔄 使用回退策略分析查询: {message}")
+        
+        # 简单的关键词匹配策略
+        if "打开患者" in message or "患者" in message:
+            # 提取患者ID
+            import re
+            patient_id_match = re.search(r'[Pp]\d+', message)
+            patient_id = patient_id_match.group() if patient_id_match else "P001"
+            
+            return [
+                {
+                    "step_id": "1",
+                    "parent_id": None,
+                    "strategy": "tool",
+                    "step_name": "获取患者记录",
+                    "description": f"获取患者 {patient_id} 的基本信息",
+                    "tool_info": {
+                        "tool_name": "get_patient_record",
+                        "parameters": {"patient_id": patient_id}
+                    },
+                    "required_context": None,
+                    "expected_output": f"患者 {patient_id} 的基本信息",
+                    "confidence": 0.8
+                }
+            ]
+        elif "会诊" in message:
+            return [
+                {
+                    "step_id": "1",
+                    "parent_id": None,
+                    "strategy": "tool",
+                    "step_name": "获取会诊申请单模版",
+                    "description": "获取会诊申请单模版",
+                    "tool_info": {
+                        "tool_name": "get_consultation_template",
+                        "parameters": {}
+                    },
+                    "required_context": None,
+                    "expected_output": "会诊申请单模版",
+                    "confidence": 0.7
+                }
+            ]
+        elif "检验" in message or "血常规" in message:
+            return [
+                {
+                    "step_id": "1",
+                    "parent_id": None,
+                    "strategy": "tool",
+                    "step_name": "获取检验结果",
+                    "description": "获取患者检验结果",
+                    "tool_info": {
+                        "tool_name": "get_lab_results",
+                        "parameters": {}
+                    },
+                    "required_context": None,
+                    "expected_output": "患者检验结果",
+                    "confidence": 0.7
+                }
+            ]
+        else:
+            # 默认策略 - 直接解释
+            return [
+                {
+                    "step_id": "1",
+                    "parent_id": None,
+                    "strategy": "explain",
+                    "step_name": "解释查询",
+                    "description": f"解释用户查询: {message}",
+                    "tool_info": None,
+                    "required_context": None,
+                    "expected_output": f"对查询 '{message}' 的解释",
+                    "confidence": 0.5
+                }
+            ]
+
     async def _get_available_tools(self) -> str:
         """获取可用工具列表"""
         logger.info(f"🛠️  获取可用工具列表")
@@ -468,5 +545,3 @@ class ReasoningChain:
                 "error": str(e),
                 "response": f"抱歉，处理查询时出现错误: {str(e)}"
             }
-
-# 测试函数已移除，避免语法错误

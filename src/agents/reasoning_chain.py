@@ -53,8 +53,28 @@ def _load_doctor_assistant_prompt() -> str:
 async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any]) -> None:
     """更新患者工作空间"""
     try:
-        // todo: llm 返回的患者数据直接更新patient data。 不要再次解析。
-        // 检查提示词，保证已将输出合适的数据。
+        # 检查工具调用是否成功
+        if not tool_result or not isinstance(tool_result, dict):
+            return
+
+        # 检查工具调用是否成功
+        if not tool_result.get("success", False):
+            return
+
+        # 直接从LLM返回的患者数据更新，不要再次解析
+        # 检查提示词，保证已输出合适的数据
+        tool_name = tool_info.get("tool_name", "")
+        
+        # 如果工具返回了patient_data字段，直接使用
+        if "patient_data" in tool_result:
+            patient_data = tool_result["patient_data"]
+            if patient_data:
+                await patient_workspace_instance.update(patient_data)
+                logger.info(f"✅ 已通过LLM返回数据更新患者工作空间，工具: {tool_name}")
+                return
+
+        # 对于特定工具，提取患者数据，否则忽略。
+
         # 如果有患者数据，更新工作空间
         if patient_data:
             await patient_workspace_instance.update(patient_data)

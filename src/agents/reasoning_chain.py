@@ -338,7 +338,7 @@ class ReasoningChain:
 请严格按照指定的JSON格式输出任务计划。如果使用工具，请指定具体的工具名称和参数。
 """
 
-        logger.info(strategy_prompt)
+        print(strategy_prompt)
         try:
             response = await call_llm_with_response(
                 user_prompt=strategy_prompt,
@@ -348,7 +348,7 @@ class ReasoningChain:
             )
 
             strategy_data = json.loads(response.choices[0].message.content)
-            print(json.dumps(strategy_data, ensure_ascii=False, indent=2))
+            # print(json.dumps(strategy_data, ensure_ascii=False, indent=2))
             return strategy_data
         except Exception as e:
             logger.error(f"LLM策略分析失败: {e}")
@@ -458,7 +458,7 @@ class ReasoningChain:
             # 执行当前步骤
             print(f"""{step.step_id}: {step.description}""")
             result = await self._execute_step(step)
-            logger.info(json.dumps(result, ensure_ascii=False, indent=2))
+            print(json.dumps(result, ensure_ascii=False, indent=2))
             results.append({
                 "step_id": step.step_id,
                 "step_name": step.step_name,

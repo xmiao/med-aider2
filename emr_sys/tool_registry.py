@@ -19,7 +19,7 @@ def register_tool(func: Callable = None, *, name: str = None, description: str =
     def decorator(func: Callable):
         # 自动提取工具元数据
         tool_name = name or func.__name__
-        tool_description = description or (func.__doc__.strip().split('\n')[0] if func.__doc__ else func.__name__)
+        tool_description = description or (func.__doc__.strip() if func.__doc__ else func.__name__)
         
         # 自动生成输入模式
         if input_schema is None:

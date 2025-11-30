@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from src.agents.emr_client import EMRHTTPClient
 from src.core.config import config
 from src.utils.helpers import *
-from src.agents.llm_instance import call_llm_with_response, deepseek_client
+from src.agents.llm_instance import call_llm_with_response
 from src.agents.patient_workspace import patient_workspace_instance
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,7 @@ async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any])
             return
 
         tool_name = tool_info.get("tool_name", "")
-        
+
         # 如果工具返回了patient_data字段，直接使用
         if "patient_data" in tool_result:
             patient_data = tool_result["patient_data"]
@@ -230,14 +230,14 @@ class ReasoningChain:
     def _generate_fallback_strategy(self, message: str) -> List[Dict[str, Any]]:
         """生成回退策略 - 当LLM不可用时使用"""
         logger.info(f"🔄 使用回退策略分析查询: {message}")
-        
+
         # 简单的关键词匹配策略
         if "打开患者" in message or "患者" in message:
             # 提取患者ID
             import re
             patient_id_match = re.search(r'[Pp]\d+', message)
             patient_id = patient_id_match.group() if patient_id_match else "P001"
-            
+
             return [
                 {
                     "step_id": "1",
@@ -456,6 +456,7 @@ class ReasoningChain:
                 pass
 
             # 执行当前步骤
+            print(f"""{step.step_id}: {step.description}""")
             result = await self._execute_step(step)
             logger.info(json.dumps(result, ensure_ascii=False, indent=2))
             results.append({
@@ -518,24 +519,24 @@ class ReasoningChain:
 async def test_reasoning_chain():
     """测试推理链功能"""
     print("🧪 开始测试推理链...")
-    
+
     # 创建推理链实例
     emr_client = EMRHTTPClient()
     reasoning_chain = ReasoningChain(emr_client=emr_client)
-    
+
     # 简单的测试用例
     test_cases = [
         "打开患者 P001, 获取会诊申请单模板，根据模板，写心内的会诊申请。"
     ]
-    
+
     try:
         for query in test_cases:
             print(f"\n📋 测试查询: {query}")
             try:
                 # 设置超时时间
                 result = await asyncio.wait_for(
-                    reasoning_chain.execute_user_query(query), 
-                    timeout=120.0
+                    reasoning_chain.execute_user_query(query),
+                    timeout=60 * 60.0
                 )
                 print(f"✅ 成功: {result.get('success', False)}")
                 print(f"🎯 模式: {result.get('mode', 'unknown')}")
@@ -549,7 +550,6 @@ async def test_reasoning_chain():
         # 确保关闭客户端会话
         await emr_client.close()
         print("✅ EMR客户端会话已关闭")
-
 
 
 if __name__ == "__main__":

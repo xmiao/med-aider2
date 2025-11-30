@@ -61,8 +61,6 @@ async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any])
         if not tool_result.get("success", False):
             return
 
-        # 直接从LLM返回的患者数据更新，不要再次解析
-        # 检查提示词，保证已输出合适的数据
         tool_name = tool_info.get("tool_name", "")
         
         # 如果工具返回了patient_data字段，直接使用
@@ -73,12 +71,24 @@ async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any])
                 logger.info(f"✅ 已通过LLM返回数据更新患者工作空间，工具: {tool_name}")
                 return
 
-        # 对于特定工具，提取患者数据，否则忽略。
-
-        # 如果有患者数据，更新工作空间
-        if patient_data:
-            await patient_workspace_instance.update(patient_data)
-            logger.info(f"✅ 已更新患者工作空间，工具: {tool_name}")
+        # 对于获取患者记录的工具，从record字段提取数据
+        if tool_name == "get_patient_record_by_id" and "record" in tool_result:
+            record = tool_result["record"]
+            if record:
+                # 将患者记录数据转换为工作空间格式
+                patient_data = {
+                    "patient_id": record.get("patient_id"),
+                    "name": record.get("name"),
+                    "age": record.get("age"),
+                    "gender": record.get("gender"),
+                    "medical_history": record.get("medical_history", {}),
+                    "current_visit": record.get("current_visit", {}),
+                    "assessment": record.get("assessment", {}),
+                    "treatment_plan": record.get("treatment_plan", {}),
+                    "emr_context": record.get("emr_context", {})
+                }
+                await patient_workspace_instance.update(patient_data)
+                logger.info(f"✅ 已从患者记录更新工作空间，工具: {tool_name}")
 
     except Exception as e:
         logger.error(f"❌ 更新患者工作空间失败: {e}")
@@ -328,6 +338,7 @@ class ReasoningChain:
 请严格按照指定的JSON格式输出任务计划。如果使用工具，请指定具体的工具名称和参数。
 """
 
+        logger.info(strategy_prompt)
         try:
             response = await call_llm_with_response(
                 user_prompt=strategy_prompt,
@@ -446,6 +457,7 @@ class ReasoningChain:
 
             # 执行当前步骤
             result = await self._execute_step(step)
+            logger.info(json.dumps(result, ensure_ascii=False, indent=2))
             results.append({
                 "step_id": step.step_id,
                 "step_name": step.step_name,
@@ -516,22 +528,27 @@ async def test_reasoning_chain():
         "打开患者 P001"
     ]
     
-    for query in test_cases:
-        print(f"\n📋 测试查询: {query}")
-        try:
-            # 设置超时时间
-            result = await asyncio.wait_for(
-                reasoning_chain.execute_user_query(query), 
-                timeout=120.0
-            )
-            print(f"✅ 成功: {result.get('success', False)}")
-            print(f"🎯 模式: {result.get('mode', 'unknown')}")
-            print(f"🔢 步骤: {result.get('steps_count', 0)}")
-            print(f"📄 响应长度: {len(result.get('response', ''))} 字符")
-        except asyncio.TimeoutError:
-            print(f"❌ 测试超时: 查询处理时间过长")
-        except Exception as e:
-            print(f"❌ 测试异常: {e}")
+    try:
+        for query in test_cases:
+            print(f"\n📋 测试查询: {query}")
+            try:
+                # 设置超时时间
+                result = await asyncio.wait_for(
+                    reasoning_chain.execute_user_query(query), 
+                    timeout=120.0
+                )
+                print(f"✅ 成功: {result.get('success', False)}")
+                print(f"🎯 模式: {result.get('mode', 'unknown')}")
+                print(f"🔢 步骤: {result.get('steps_count', 0)}")
+                print(f"📄 响应长度: {len(result.get('response', ''))} 字符")
+            except asyncio.TimeoutError:
+                print(f"❌ 测试超时: 查询处理时间过长")
+            except Exception as e:
+                print(f"❌ 测试异常: {e}")
+    finally:
+        # 确保关闭客户端会话
+        await emr_client.close()
+        print("✅ EMR客户端会话已关闭")
 
 
 

@@ -47,6 +47,7 @@ class LLMConnectionManager:
         for attempt in range(self.max_retries):
             try:
                 response = await self.client.chat.completions.create(**call_params)
+                print(response.choices[0].message.content)
                 return response
                 
             except APIConnectionError as e:

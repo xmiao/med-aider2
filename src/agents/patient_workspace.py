@@ -79,12 +79,6 @@ class PatientWorkspace:
                 self.workspace_data.update(data)
                 self.workspace_data["last_updated"] = datetime.now().isoformat()
 
-                # 同时更新当前患者对象
-                if self.current_patient:
-                    for key, value in data.items():
-                        if hasattr(self.current_patient, key):
-                            setattr(self.current_patient, key, value)
-
             logger.info(f"✅ 成功更新患者的工作空间")
             
             return {

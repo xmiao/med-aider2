@@ -181,7 +181,7 @@ class EMRService:
     @register_tool
     async def get_emr_page_context(self, arguments: dict) -> str:
         """
-        获取EMR页面上下文信息
+        获取UI交互时，EMR页面的上下文信息，用来指示切换页面所需的当前页面。
         
         Args:
             arguments: 包含patient_id和page_type参数的字典
@@ -521,9 +521,9 @@ class EMRService:
     @register_tool
     async def create_consultation(self, arguments: dict) -> str:
         """
-        创建会诊申请单
+        创建会诊申请单记录
         
-        此工具用于为指定患者创建会诊申请单，需要提供患者ID、会诊科室、会诊目的等必要信息。
+        此工具用于为指定患者创建会诊申请单记录，需要提供患者ID、会诊科室、会诊目的等必要信息。（这些内容需要提前准备好）
         返回包含会诊申请单详细信息的创建结果。
         
         Args:

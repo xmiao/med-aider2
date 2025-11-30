@@ -525,7 +525,7 @@ async def test_reasoning_chain():
     
     # 简单的测试用例
     test_cases = [
-        "打开患者 P001"
+        "打开患者 P001, 获取会诊申请单模板，根据模板，写心内的会诊申请。"
     ]
     
     try:

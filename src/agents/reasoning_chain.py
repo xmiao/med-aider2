@@ -89,6 +89,10 @@ async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any])
                 }
                 await patient_workspace_instance.update(patient_data)
                 logger.info(f"✅ 已从患者记录更新工作空间，工具: {tool_name}")
+        elif tool_name == "get_consultation_template" and "content" in tool_result:
+            patient_workspace_instance.update({
+                "consultation_template": tool_result["content"]
+            })
 
     except Exception as e:
         logger.error(f"❌ 更新患者工作空间失败: {e}")
@@ -304,14 +308,17 @@ class ReasoningChain:
                 }
             ]
 
-    async def _get_available_tools(self) -> str:
+    async def _get_available_tools_info(self) -> str:
         """获取可用工具列表"""
         logger.info(f"🛠️  获取可用工具列表")
         try:
             if self.emr_client:
                 # 获取EMR系统的可用工具
                 tools_info = await self.emr_client.get_available_tools()
-                return json.dumps(tools_info, ensure_ascii=False, indent=2)
+                info = []
+                for s in tools_info:
+                    info.append(f"""{s['name']}: {s['description']}""")
+                return "\n".join(info)
             else:
                 return "EMR客户端未初始化，无法获取工具列表"
         except Exception as e:
@@ -323,7 +330,7 @@ class ReasoningChain:
         logger.info(f"🧠 使用LLM分析用户查询策略: {message[:50]}...")
 
         # 获取可用工具列表
-        available_tools = await self._get_available_tools()
+        available_tools = await self._get_available_tools_info()
 
         strategy_prompt = f"""
 {self.doctor_assistant_prompt}
@@ -360,11 +367,18 @@ class ReasoningChain:
         logger.info(f"🔄 执行步骤 {step.step_id}: {step.step_name}，{step.strategy}")
         step.status = "running"
 
+        user_prompt = f"""
+        要求：{step.description}
+        患者上下文：{patient_workspace_instance.workspace_data} 
+        """
+
+        print(user_prompt)
+
         try:
             if step.strategy == "explain":
                 # 解释性步骤 - 直接调用LLM
                 result = await call_llm_with_response(
-                    user_prompt=step.description,
+                    user_prompt=user_prompt,
                     model=config.AGENT_MODEL,
                     temperature=0.01,
                 )

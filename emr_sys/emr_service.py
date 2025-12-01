@@ -60,7 +60,7 @@ TOOL_REGISTRY = get_tool_registry()
 class EMRService:
     """
     EMR业务逻辑类
-    
+
     提供患者病历查询、EMR页面上下文获取、症状搜索等核心功能。
     使用工具注册表模式进行优化管理，提高代码可维护性和扩展性。
     """
@@ -488,7 +488,7 @@ class EMRService:
             - timestamp: 查询时间戳
         """
 
-        template_path = "emr_sys/data/templates/会诊申请单模版.md"
+        template_path = "/Users/xm/Desktop/RuleProjects/med-aider2/emr_sys/data/templates/会诊申请单模版.md"
 
         try:
             if not os.path.exists(template_path):

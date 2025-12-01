@@ -10,6 +10,8 @@ import os
 import sys
 from typing import Any
 
+import yaml
+
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -90,7 +92,7 @@ async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any])
                 await patient_workspace_instance.update(patient_data)
                 logger.info(f"✅ 已从患者记录更新工作空间，工具: {tool_name}")
         elif tool_name == "get_consultation_template" and "content" in tool_result:
-            patient_workspace_instance.update({
+            await patient_workspace_instance.update({
                 "consultation_template": tool_result["content"]
             })
 
@@ -369,7 +371,14 @@ class ReasoningChain:
 
         user_prompt = f"""
         要求：{step.description}
-        患者上下文：{patient_workspace_instance.workspace_data} 
+        患者上下文：{yaml.dump(
+            patient_workspace_instance.workspace_data,
+            default_flow_style=False,
+            allow_unicode=True,
+            sort_keys=False,
+            indent=2,
+            width=100
+        )} 
         """
 
         print(user_prompt)
@@ -480,6 +489,7 @@ class ReasoningChain:
                 "result": result,
                 "status": step.status
             })
+            print(patient_workspace_instance.show())
 
             # 如果有子步骤，递归执行
             child_steps = [s for s in self.steps if s.parent_id == step.step_id]

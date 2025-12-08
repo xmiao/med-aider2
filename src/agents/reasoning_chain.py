@@ -403,6 +403,7 @@ class ReasoningChain:
             width=100
         )} ```
 """
+        user_prompt = normalize_newlines(user_prompt)
 
         print(f"""user_prompt:
 {user_prompt}""")
@@ -411,7 +412,7 @@ class ReasoningChain:
             if step.strategy == "explain":
                 # 解释性步骤 - 直接调用LLM
                 result = await call_llm_with_response(
-                    user_prompt=normalize_newlines(user_prompt),
+                    user_prompt=user_prompt,
                     model=config.AGENT_MODEL,
                     temperature=0.01,
                 )
@@ -445,27 +446,32 @@ class ReasoningChain:
 
             elif step.strategy == "synthesize":
                 # 综合步骤 - 整合前置步骤结果
-                parent_results = []
-                for parent_step in self.steps:
-                    if parent_step.parent_id == step.step_id and parent_step.result:
-                        parent_results.append({
-                            "step_name": parent_step.step_name,
-                            "result": parent_step.result
-                        })
-
-                synthesis_prompt = f"""
-请综合以下内容，完成“待完成任务”：
-**内容**：
-{step.description}
-
-**待完成任务**：
-{self.message}
-"""
                 result = await call_llm_with_response(
-                    user_prompt=synthesis_prompt,
+                    user_prompt=user_prompt,
                     model=config.AGENT_MODEL,
-                    temperature=0.1,
+                    temperature=0.01,
                 )
+#                 parent_results = []
+#                 for parent_step in self.steps:
+#                     if parent_step.parent_id == step.step_id and parent_step.result:
+#                         parent_results.append({
+#                             "step_name": parent_step.step_name,
+#                             "result": parent_step.result
+#                         })
+#
+#                 synthesis_prompt = f"""
+# 请综合以下内容，完成“待完成任务”：
+# **内容**：
+# {step.description}
+#
+# **待完成任务**：
+# {self.message}
+# """
+#                 result = await call_llm_with_response(
+#                     user_prompt=synthesis_prompt,
+#                     model=config.AGENT_MODEL,
+#                     temperature=0.1,
+#                 )
                 step.result = result.choices[0].message.content
 
             elif step.strategy == "clarify":
@@ -500,6 +506,8 @@ class ReasoningChain:
             #     # 等待前置步骤完成
             #     pass
 
+            if step.step_id == '3':
+                pass
             # 执行当前步骤
             print(f"""✅ 步骤 {step.step_id}开始执行: {step.description}""")
             result = await self._execute_step(step)

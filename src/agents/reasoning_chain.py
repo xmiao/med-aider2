@@ -482,7 +482,7 @@ class ReasoningChain:
             # 执行当前步骤
             print(f"""{step.step_id}: {step.description}""")
             result = await self._execute_step(step)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            # print(json.dumps(result, ensure_ascii=False, indent=2))
             results.append({
                 "step_id": step.step_id,
                 "step_name": step.step_name,

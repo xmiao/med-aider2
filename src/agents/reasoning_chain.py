@@ -95,6 +95,7 @@ async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any])
             await patient_workspace_instance.update({
                 "consultation_template": tool_result["content"]
             })
+            print(patient_workspace_instance.workspace_data["consultation_template"])
 
     except Exception as e:
         logger.error(f"❌ 更新患者工作空间失败: {e}")
@@ -370,15 +371,18 @@ class ReasoningChain:
         step.status = "running"
 
         user_prompt = f"""
-        要求：{step.description}
-        患者上下文：{yaml.dump(
+# 要求：
+{step.description}      
+
+# 患者上下文：
+```{yaml.dump(
             patient_workspace_instance.workspace_data,
             default_flow_style=False,
             allow_unicode=True,
             sort_keys=False,
             indent=2,
             width=100
-        )} 
+        )} ```
         """
 
         print(user_prompt)
@@ -515,9 +519,11 @@ class ReasoningChain:
 
             # 4. 递归执行所有步骤
             execution_results = await self._execute_steps_recursively(root_steps)
+            print(f"""✅✅✅最终结果：{yaml.dumps(execution_results, ensure_ascii=False, indent=2)}""")
 
             # 5. 生成最终响应
             final_response = await _generate_final_response(execution_results, message)
+            # print(f"""✅✅✅最终结果：{yaml.dumps(final_response, ensure_ascii=False, indent=2)}""")
 
             return {
                 "success": True,

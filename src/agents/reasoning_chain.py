@@ -95,7 +95,7 @@ async def _update_patient_workspace(tool_result: Any, tool_info: Dict[str, Any])
             await patient_workspace_instance.update({
                 "consultation_template": tool_result["content"]
             })
-            print(patient_workspace_instance.workspace_data["consultation_template"])
+            # print(patient_workspace_instance.workspace_data["consultation_template"])
 
     except Exception as e:
         logger.error(f"❌ 更新患者工作空间失败: {e}")
@@ -348,7 +348,7 @@ class ReasoningChain:
 请严格按照指定的JSON格式输出任务计划。如果使用工具，请指定具体的工具名称和参数。
 """
 
-        print(strategy_prompt)
+        # print(strategy_prompt)
         try:
             response = await call_llm_with_response(
                 user_prompt=strategy_prompt,
@@ -401,7 +401,7 @@ class ReasoningChain:
                 # 工具调用步骤
                 if self.emr_client:
                     # 解析工具调用信息
-                    print(step.tool_info)
+                    # print(step.tool_info)
                     tool_info = step.tool_info
                     if tool_info:
                         step.result = await self.emr_client.call_tool(
@@ -439,9 +439,6 @@ class ReasoningChain:
 **综合任务**: 
 {step.description}
 
-**前置步骤结果**:
-{json.dumps(parent_results, ensure_ascii=False, indent=2)}
-
 请提供综合性的分析和结论。
 """
                 result = await call_llm_with_response(
@@ -463,7 +460,7 @@ class ReasoningChain:
                 step.result = {"error": f"未知策略: {step.strategy}"}
 
             step.status = "completed"
-            logger.info(f"✅ 步骤 {step.step_id} 执行完成, {step.result}")
+            print(f"✅ 步骤 {step.step_id} 执行完成, {step.result}")
             return step.result
 
         except Exception as e:
@@ -478,9 +475,9 @@ class ReasoningChain:
 
         for step in steps:
             # 检查前置条件
-            if step.required_context and "前置步骤" in step.required_context:
-                # 等待前置步骤完成
-                pass
+            # if step.required_context and "前置步骤" in step.required_context:
+            #     # 等待前置步骤完成
+            #     pass
 
             # 执行当前步骤
             print(f"""{step.step_id}: {step.description}""")
@@ -493,7 +490,7 @@ class ReasoningChain:
                 "result": result,
                 "status": step.status
             })
-            print(patient_workspace_instance.show())
+            # print(patient_workspace_instance.show())
 
             # 如果有子步骤，递归执行
             child_steps = [s for s in self.steps if s.parent_id == step.step_id]
@@ -519,7 +516,7 @@ class ReasoningChain:
 
             # 4. 递归执行所有步骤
             execution_results = await self._execute_steps_recursively(root_steps)
-            print(f"""✅✅✅最终结果：{yaml.dumps(execution_results, ensure_ascii=False, indent=2)}""")
+            print(f"""✅✅✅最终结果：{yaml.dump(execution_results, indent=2)}""")
 
             # 5. 生成最终响应
             final_response = await _generate_final_response(execution_results, message)

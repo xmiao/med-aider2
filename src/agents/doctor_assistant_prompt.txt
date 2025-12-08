@@ -50,7 +50,6 @@
     "step_name": "string", // 简洁、明确的步骤名称
     "description": "string", // 详细描述此步骤的目标和要做什么
     "tool_info": "object", // 当strategy是tool的时候，tool_info必需按要求给出。
-    "required_context": "string", // 执行此步骤需要哪些前置信息或数据
     "expected_output": "string", // 此步骤完成后预期会得到什么样的结果
     "confidence": 0.9 // 你对此步骤规划和策略选择的信心度 (0.0-1.0)
   }

@@ -24,6 +24,24 @@ from src.agents.patient_workspace import patient_workspace_instance
 logger = logging.getLogger(__name__)
 
 
+def normalize_newlines(data):
+    """
+    递归地遍历数据结构，将所有字符串中的连续换行符（\n+）替换为单个换行符（\n）。
+    """
+    if isinstance(data, dict):
+        # 如果是字典，对每个值递归处理
+        return {key: normalize_newlines(value) for key, value in data.items()}
+    elif isinstance(data, list):
+        # 如果是列表，对每个元素递归处理
+        return [normalize_newlines(item) for item in data]
+    elif isinstance(data, str):
+        # 如果是字符串，执行替换
+        # 使用正则表达式 r'\n+' 来匹配一个或多个连续的换行符
+        return re.sub(r'\n+', '\n', data)
+    else:
+        # 其他类型（数字、布尔值等）直接返回
+        return data
+
 class ReasoningStep:
     """推理步骤类"""
 
@@ -230,6 +248,7 @@ class ReasoningChain:
         self.deepseek_client = deepseek_client
         self.emr_client = emr_client
         self.execution_results = {}
+        self.message = ""
 
         # 读取医生助手提示
         self.doctor_assistant_prompt = _load_doctor_assistant_prompt()
@@ -237,6 +256,7 @@ class ReasoningChain:
     def _generate_fallback_strategy(self, message: str) -> List[Dict[str, Any]]:
         """生成回退策略 - 当LLM不可用时使用"""
         logger.info(f"🔄 使用回退策略分析查询: {message}")
+        self.message = message
 
         # 简单的关键词匹配策略
         if "打开患者" in message or "患者" in message:
@@ -374,16 +394,15 @@ class ReasoningChain:
 # 要求：
 {step.description}      
 
-# 患者上下文：
+# 患者上下文及相关数据：
 ```{yaml.dump(
             patient_workspace_instance.workspace_data,
-            default_flow_style=False,
             allow_unicode=True,
             sort_keys=False,
-            indent=2,
+            indent=5,
             width=100
         )} ```
-        """
+"""
 
         print(f"""user_prompt:
 {user_prompt}""")
@@ -392,7 +411,7 @@ class ReasoningChain:
             if step.strategy == "explain":
                 # 解释性步骤 - 直接调用LLM
                 result = await call_llm_with_response(
-                    user_prompt=user_prompt,
+                    user_prompt=normalize_newlines(user_prompt),
                     model=config.AGENT_MODEL,
                     temperature=0.01,
                 )
@@ -435,12 +454,12 @@ class ReasoningChain:
                         })
 
                 synthesis_prompt = f"""
-请综合以下步骤的结果，形成完整的结论：
-
-**综合任务**: 
+请综合以下内容，完成“待完成任务”：
+**内容**：
 {step.description}
 
-请提供综合性的分析和结论。
+**待完成任务**：
+{self.message}
 """
                 result = await call_llm_with_response(
                     user_prompt=synthesis_prompt,
@@ -482,7 +501,7 @@ class ReasoningChain:
             #     pass
 
             # 执行当前步骤
-            print(f"""{step.step_id}: {step.description}""")
+            print(f"""✅ 步骤 {step.step_id}开始执行: {step.description}""")
             result = await self._execute_step(step)
             # print(json.dumps(result, ensure_ascii=False, indent=2))
             results.append({
@@ -518,11 +537,7 @@ class ReasoningChain:
 
             # 4. 递归执行所有步骤
             execution_results = await self._execute_steps_recursively(root_steps)
-            print(f"""✅✅✅最终结果：{yaml.dump(execution_results,
-                                             default_flow_style=False,
-                                             allow_unicode=True,
-                                             sort_keys=False,
-                                             indent=2)}""")
+            print(f"""✅✅✅最终结果：{execution_results[-1].get('result', 'no result')}""")
 
             # 5. 生成最终响应
             final_response = await _generate_final_response(execution_results, message)

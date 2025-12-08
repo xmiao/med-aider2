@@ -518,83 +518,83 @@ class EMRService:
                 "error": f"读取模版失败: {str(e)}"
             }, ensure_ascii=False)
 
-    @register_tool
-    async def create_consultation(self, arguments: dict) -> str:
-        """
-        创建会诊申请单记录
-        
-        此工具用于为指定患者创建会诊申请单记录，需要提供患者ID、会诊科室、会诊目的等必要信息。（这些内容需要提前准备好）
-        返回包含会诊申请单详细信息的创建结果。
-        
-        Args:
-            arguments: 参数字典，必须包含：
-                - patient_id (str): 患者ID
-                - consultation_department (str): 会诊科室
-                - consultation_purpose (str): 会诊目的
-            可选包含：
-                - clinical_summary (str): 病情摘要
-                - preliminary_diagnosis (str): 初步诊断
-                - requesting_doctor (str): 申请医生
-                - requesting_department (str): 申请科室
-            
-        Returns:
-            JSON字符串，包含：
-            - success: 操作是否成功
-            - consultation: 会诊申请单详细信息
-            - message: 操作结果消息
-            - consultation_id: 会诊申请单ID
-            - timestamp: 创建时间戳
-        """
-
-        try:
-            patient_id = arguments.get("patient_id")
-            consultation_department = arguments.get("consultation_department")
-            consultation_purpose = arguments.get("consultation_purpose")
-            clinical_summary = arguments.get("clinical_summary", "")
-            preliminary_diagnosis = arguments.get("preliminary_diagnosis", "")
-            requesting_doctor = arguments.get("requesting_doctor", "系统医生")
-            requesting_department = arguments.get("requesting_department", "系统科室")
-
-            # 验证患者存在
-            if patient_id not in self.patient_records:
-                return json.dumps({
-                    "success": False,
-                    "error": f"未找到患者记录: {patient_id}",
-                    "available_patients": list(self.patient_records.keys())
-                }, ensure_ascii=False)
-
-            # 创建会诊申请单
-            consultation_data = {
-                "consultation_id": f"CONS-{datetime.now().strftime('%Y%m%d%H%M%S')}",
-                "patient_id": patient_id,
-                "patient_name": self.patient_records[patient_id].get("name", "未知"),
-                "consultation_department": consultation_department,
-                "consultation_purpose": consultation_purpose,
-                "clinical_summary": clinical_summary,
-                "preliminary_diagnosis": preliminary_diagnosis,
-                "requesting_doctor": requesting_doctor,
-                "requesting_department": requesting_department,
-                "request_time": datetime.now().isoformat(),
-                "status": "pending",
-                "priority": "normal"
-            }
-
-            result = {
-                "success": True,
-                "consultation": consultation_data,
-                "message": f"成功为患者 {self.patient_records[patient_id].get('name', '未知')} 创建会诊申请单",
-                "consultation_id": consultation_data["consultation_id"],
-                "timestamp": datetime.now().isoformat()
-            }
-
-            return json.dumps(result, ensure_ascii=False, indent=2)
-
-        except Exception as e:
-            logger.error(f"创建会诊申请单失败: {str(e)}")
-            return json.dumps({
-                "success": False,
-                "error": f"创建会诊申请单失败: {str(e)}"
-            }, ensure_ascii=False)
+    # @register_tool
+    # async def create_consultation(self, arguments: dict) -> str:
+    #     """
+    #     创建会诊申请单记录
+    #
+    #     此工具用于为指定患者创建会诊申请单记录，需要提供患者ID、会诊科室、会诊目的等必要信息。（这些内容需要提前准备好）
+    #     返回包含会诊申请单详细信息的创建结果。
+    #
+    #     Args:
+    #         arguments: 参数字典，必须包含：
+    #             - patient_id (str): 患者ID
+    #             - consultation_department (str): 会诊科室
+    #             - consultation_purpose (str): 会诊目的
+    #         可选包含：
+    #             - clinical_summary (str): 病情摘要
+    #             - preliminary_diagnosis (str): 初步诊断
+    #             - requesting_doctor (str): 申请医生
+    #             - requesting_department (str): 申请科室
+    #
+    #     Returns:
+    #         JSON字符串，包含：
+    #         - success: 操作是否成功
+    #         - consultation: 会诊申请单详细信息
+    #         - message: 操作结果消息
+    #         - consultation_id: 会诊申请单ID
+    #         - timestamp: 创建时间戳
+    #     """
+    #
+    #     try:
+    #         patient_id = arguments.get("patient_id")
+    #         consultation_department = arguments.get("consultation_department")
+    #         consultation_purpose = arguments.get("consultation_purpose")
+    #         clinical_summary = arguments.get("clinical_summary", "")
+    #         preliminary_diagnosis = arguments.get("preliminary_diagnosis", "")
+    #         requesting_doctor = arguments.get("requesting_doctor", "系统医生")
+    #         requesting_department = arguments.get("requesting_department", "系统科室")
+    #
+    #         # 验证患者存在
+    #         if patient_id not in self.patient_records:
+    #             return json.dumps({
+    #                 "success": False,
+    #                 "error": f"未找到患者记录: {patient_id}",
+    #                 "available_patients": list(self.patient_records.keys())
+    #             }, ensure_ascii=False)
+    #
+    #         # 创建会诊申请单
+    #         consultation_data = {
+    #             "consultation_id": f"CONS-{datetime.now().strftime('%Y%m%d%H%M%S')}",
+    #             "patient_id": patient_id,
+    #             "patient_name": self.patient_records[patient_id].get("name", "未知"),
+    #             "consultation_department": consultation_department,
+    #             "consultation_purpose": consultation_purpose,
+    #             "clinical_summary": clinical_summary,
+    #             "preliminary_diagnosis": preliminary_diagnosis,
+    #             "requesting_doctor": requesting_doctor,
+    #             "requesting_department": requesting_department,
+    #             "request_time": datetime.now().isoformat(),
+    #             "status": "pending",
+    #             "priority": "normal"
+    #         }
+    #
+    #         result = {
+    #             "success": True,
+    #             "consultation": consultation_data,
+    #             "message": f"成功为患者 {self.patient_records[patient_id].get('name', '未知')} 创建会诊申请单",
+    #             "consultation_id": consultation_data["consultation_id"],
+    #             "timestamp": datetime.now().isoformat()
+    #         }
+    #
+    #         return json.dumps(result, ensure_ascii=False, indent=2)
+    #
+    #     except Exception as e:
+    #         logger.error(f"创建会诊申请单失败: {str(e)}")
+    #         return json.dumps({
+    #             "success": False,
+    #             "error": f"创建会诊申请单失败: {str(e)}"
+    #         }, ensure_ascii=False)
 
     def _get_active_alerts(self, patient_record: Dict) -> List[str]:
         """获取活跃警报"""

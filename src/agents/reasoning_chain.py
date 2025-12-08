@@ -516,7 +516,11 @@ class ReasoningChain:
 
             # 4. 递归执行所有步骤
             execution_results = await self._execute_steps_recursively(root_steps)
-            print(f"""✅✅✅最终结果：{yaml.dump(execution_results, indent=2)}""")
+            print(f"""✅✅✅最终结果：{yaml.dump(execution_results,
+                                             default_flow_style=False,
+                                             allow_unicode=True,
+                                             sort_keys=False,
+                                             indent=2)}""")
 
             # 5. 生成最终响应
             final_response = await _generate_final_response(execution_results, message)

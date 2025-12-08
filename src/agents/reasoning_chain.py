@@ -385,7 +385,8 @@ class ReasoningChain:
         )} ```
         """
 
-        print(user_prompt)
+        print(f"""user_prompt:
+{user_prompt}""")
 
         try:
             if step.strategy == "explain":
@@ -460,7 +461,8 @@ class ReasoningChain:
                 step.result = {"error": f"未知策略: {step.strategy}"}
 
             step.status = "completed"
-            print(f"✅ 步骤 {step.step_id} 执行完成, {step.result}")
+            print(f"""✅ 步骤 {step.step_id} 执行完成, 
+结果：{step.result}""")
             return step.result
 
         except Exception as e:
@@ -524,7 +526,7 @@ class ReasoningChain:
 
             # 5. 生成最终响应
             final_response = await _generate_final_response(execution_results, message)
-            print(f"""✅✅✅最终结果：{final_response['result']}""")
+            # print(f"""✅✅✅最终结果：{final_response['result']}""")
 
             return {
                 "success": True,

@@ -524,7 +524,7 @@ class ReasoningChain:
 
             # 5. 生成最终响应
             final_response = await _generate_final_response(execution_results, message)
-            # print(f"""✅✅✅最终结果：{yaml.dumps(final_response, ensure_ascii=False, indent=2)}""")
+            print(f"""✅✅✅最终结果：{final_response['result']}""")
 
             return {
                 "success": True,
@@ -557,7 +557,7 @@ async def test_reasoning_chain():
 
     # 简单的测试用例
     test_cases = [
-        "打开患者 P001, 获取会诊申请单模板，根据模板，写心内的会诊申请。"
+        "打开患者 P001, 完成心内的会诊申请。"
     ]
 
     try:
